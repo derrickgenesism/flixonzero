@@ -304,17 +304,37 @@ export default function ProfilesClient({ initialProfiles, maxAllowed = 2, extraP
         )}
       </div>
 
-      <button 
-        onClick={() => setManageMode(!manageMode)}
-        disabled={loading}
-        style={{ 
-          background: 'transparent', border: '1px solid var(--text3)', 
-          color: 'var(--text2)', padding: '10px 24px', fontSize: '16px', 
-          cursor: 'pointer', letterSpacing: '2px', textTransform: 'uppercase' 
-        }}
-      >
-        {manageMode ? 'Done' : 'Manage Profiles'}
-      </button>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <button 
+          onClick={() => setManageMode(!manageMode)}
+          disabled={loading}
+          style={{ 
+            background: 'transparent', border: '1px solid var(--text3)', 
+            color: 'var(--text2)', padding: '10px 24px', fontSize: '16px', 
+            cursor: 'pointer', letterSpacing: '2px', textTransform: 'uppercase' 
+          }}
+        >
+          {manageMode ? 'Done' : 'Manage Profiles'}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => router.push('/account/tv')}
+          className="gms-btn gms-btn--primary"
+          style={{ padding: '11px 22px', fontSize: '14px', fontWeight: '800' }}
+        >
+          📺 Watch TV
+        </button>
+
+        <button
+          type="button"
+          onClick={() => router.push('/account')}
+          className="gms-btn gms-btn--ghost"
+          style={{ padding: '11px 22px', fontSize: '14px' }}
+        >
+          My Account
+        </button>
+      </div>
     </div>
   );
 }

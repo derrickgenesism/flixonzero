@@ -8,6 +8,7 @@ import { checkTransactionStatus } from '@/app/checkout/actions';
 import { parseAffiliateSettings } from '@/lib/affiliateCalculations';
 
 export const metadata = { title: 'My Account — Flixon' };
+export const dynamic = 'force-dynamic';
 
 export default async function AccountPage() {
   const supabase = await createClient();
@@ -148,6 +149,7 @@ export default async function AccountPage() {
             { href: '/my-list', label: '❤️ My List' },
             { href: '/account/referrals', label: '💰 Partner Dashboard' },
             { href: '/checkout', label: '💳 View VIP Plans' },
+            { href: '/profiles', label: '🔄 Switch Profile' },
           ].map(l => (
             <Link
               key={l.href}

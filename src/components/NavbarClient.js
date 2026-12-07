@@ -188,9 +188,9 @@ export default function NavbarClient({
             </Link>
 
             <Link
-              href="/profiles"
+              href="/account"
               style={{ cursor: 'pointer', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '8px' }}
-              title="Switch Profile"
+              title="My Profile &amp; Account"
             >
               <div
                 style={{
@@ -206,8 +206,11 @@ export default function NavbarClient({
                   fontSize: '14px',
                 }}
               >
-                {activeProfile ? activeProfile.name.charAt(0).toUpperCase() : '?'}
+                {activeProfile ? activeProfile.name.charAt(0).toUpperCase() : '👤'}
               </div>
+              <span className="hide-on-mobile" style={{ color: '#fff', fontSize: '13px', fontWeight: '600' }}>
+                My Profile
+              </span>
             </Link>
 
             <form action={logoutAndClearProfile}>

@@ -183,17 +183,18 @@ export const CURATED_UGANDA_CHANNELS = [
 
 const FALLBACK_COLORS = ['#e50914', '#2563eb', '#059669', '#d97706', '#7c3aed', '#db2777', '#0891b2'];
 
-export async function getUgandaTvChannels() {
-  const merged = [...CURATED_UGANDA_CHANNELS];
+export async function fetchFamelackUgandaExtras(existingChannels = []) {
+  const merged = [...existingChannels];
   const seenIds = new Set(merged.map((c) => c.id));
-  const seenNames = new Set(merged.map((c) => c.name.toLowerCase().trim()));
+  const seenNames = new Set(merged.map((c) => (c.name || '').toLowerCase().trim()));
+  const seenUrls = new Set(merged.map((c) => (c.url || '').toLowerCase().trim()));
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
+    const timer = setTimeout(() => controller.abort(), 3500);
     const res = await fetch('https://data.famelack.com/tv/countries/ug.json', {
       signal: controller.signal,
-      next: { revalidate: 3600 },
+      cache: 'no-store',
     });
     clearTimeout(timer);
 
@@ -202,11 +203,15 @@ export async function getUgandaTvChannels() {
       if (Array.isArray(remoteList)) {
         remoteList.forEach((item, idx) => {
           if (!item?.nanoid || !item?.name) return;
+          const url = `https://famelack.com/tv/ug/${item.nanoid}`;
           const normName = item.name.toLowerCase().trim();
-          if (seenIds.has(item.nanoid) || seenNames.has(normName)) return;
+          if (seenIds.has(item.nanoid) || seenNames.has(normName) || seenUrls.has(url.toLowerCase())) {
+            return;
+          }
 
           seenIds.add(item.nanoid);
           seenNames.add(normName);
+          seenUrls.add(url.toLowerCase());
 
           const langs = Array.isArray(item.languages) ? item.languages : [];
           const isLuganda = langs.includes('lug');
@@ -219,19 +224,42 @@ export async function getUgandaTvChannels() {
           merged.push({
             id: item.nanoid,
             name: item.name,
-            url: `https://famelack.com/tv/ug/${item.nanoid}`,
+            url,
             category: isLuganda ? 'Luganda' : 'Entertainment',
             tag: isLuganda ? 'Luganda · Live' : 'Uganda · Live',
             color: FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
             short: initials || 'TV',
             popular: false,
+            enabled: true,
           });
         });
       }
     }
-  } catch (_) {
-    // Curated list stays immediately available if upstream fetch times out
-  }
+  } catch (_) {}
 
   return merged;
+}
+
+export async function getUgandaTvChannels({ includeDisabled = false } = {}) {
+  try {
+    const { createAdminClient } = await import('@/utils/supabase/admin');
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from('admin_settings')
+      .select('setting_value')
+      .eq('setting_key', 'uganda_tv_channels')
+      .maybeSingle();
+
+    if (data?.setting_value) {
+      const saved = JSON.parse(data.setting_value);
+      if (Array.isArray(saved) && saved.length > 0) {
+        return includeDisabled ? saved : saved.filter((ch) => ch.enabled !== false);
+      }
+    }
+  } catch (_) {}
+
+  const list = await fetchFamelackUgandaExtras(
+    CURATED_UGANDA_CHANNELS.map((c) => ({ ...c, enabled: true }))
+  );
+  return includeDisabled ? list : list.filter((ch) => ch.enabled !== false);
 }

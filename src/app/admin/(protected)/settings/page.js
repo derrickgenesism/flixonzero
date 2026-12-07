@@ -2,6 +2,8 @@ const { createAdminClient: _injectedAdminClient } = require('@/utils/supabase/ad
 import { createClient } from '@/utils/supabase/server'
 import Link from 'next/link'
 import { saveSettings } from './actions'
+import TvChannelsManager from './TvChannelsManager'
+import { getUgandaTvChannels } from '@/app/account/tv/channels'
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +26,7 @@ export default async function AdminSettingsPage() {
   const manualPaymentTitle = settings?.find(s => s.setting_key === 'manual_payment_title')?.setting_value || 'Direct Mobile Money / Bank Transfer'
   const manualPaymentNumbers = settings?.find(s => s.setting_key === 'manual_payment_numbers')?.setting_value || 'MTN Mobile Money: 0770000000 (Account Name)\nAirtel Money: 0750000000 (Account Name)'
   const manualPaymentInstructions = settings?.find(s => s.setting_key === 'manual_payment_instructions')?.setting_value || '1. Send the exact plan amount to one of our official numbers above.\n2. Enter the phone number or sender name you paid from below.\n3. Click "I Have Sent Money". Our team will verify and activate your subscription in 5-15 minutes!'
+  const tvChannels = await getUgandaTvChannels({ includeDisabled: true });
 
   let deploymentInfo = null;
   try {
@@ -37,7 +40,16 @@ export default async function AdminSettingsPage() {
 
   return (
     <div>
-      <h1 style={{ fontSize: '32px', marginBottom: '20px' }}>System Settings</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
+        <h1 style={{ fontSize: '32px', margin: 0 }}>System Settings</h1>
+        <a
+          href="#tv-settings"
+          className="gms-btn gms-btn--primary"
+          style={{ padding: '9px 16px', fontSize: '13px', fontWeight: '700' }}
+        >
+          📺 Manage Live TV Stations ↓
+        </a>
+      </div>
 
       {/* Live Deployment & Server Status */}
       <div style={{
@@ -763,6 +775,8 @@ export default async function AdminSettingsPage() {
           Save Settings
         </button>
       </form>
+
+      <TvChannelsManager initialChannels={tvChannels} />
     </div>
   )
 }
