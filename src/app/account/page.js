@@ -146,6 +146,7 @@ export default async function AccountPage() {
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '20px' }}>
           {[
             { href: '/account/tv', label: '📺 Watch TV', highlight: true },
+            { href: '/account/tv?mode=radio', label: '📻 Listen Radio', highlight: false },
             { href: '/my-list', label: '❤️ My List' },
             { href: '/account/referrals', label: '💰 Partner Dashboard' },
             { href: '/checkout', label: '💳 View VIP Plans' },
@@ -162,7 +163,7 @@ export default async function AccountPage() {
           ))}
         </div>
 
-        {/* Watch Television Featured Card (Logged-in Profile Only) */}
+        {/* Watch Television & Radio Featured Card (Logged-in Profile Only) */}
         <div
           style={{
             background: 'linear-gradient(135deg, rgba(229,9,20,0.16) 0%, rgba(20,20,22,0.95) 60%, rgba(20,20,22,1) 100%)',
@@ -197,24 +198,33 @@ export default async function AccountPage() {
                 ● LIVE UGANDA
               </span>
               <span style={{ fontSize: '12px', fontWeight: '700', color: '#fca5a5' }}>
-                FREE IN APP
+                TV &amp; FM RADIO
               </span>
             </div>
             <h2 style={{ margin: '0 0 6px', fontSize: '20px', fontWeight: '900', color: '#fff' }}>
-              📺 Watch Television
+              📺 Watch Television &amp; Listen to Radio
             </h2>
             <p style={{ margin: 0, color: 'var(--text2)', fontSize: '13.5px', lineHeight: '1.5' }}>
-              Stream Ugandan TV stations live — Bukedde TV 1 &amp; 2, NBS TV, Spark TV, TV West, UBC TV, Wan Luo TV &amp; more.
+              Stream Ugandan TV stations &amp; FM radios live — Bukedde TV, NBS TV, Spark TV, Capital FM, Radio Simba, 93.3 KFM &amp; more.
             </p>
           </div>
 
-          <Link
-            href="/account/tv"
-            className="gms-btn gms-btn--primary"
-            style={{ padding: '12px 22px', fontSize: '14px', fontWeight: '800', whiteSpace: 'nowrap' }}
-          >
-            📺 Watch TV Now →
-          </Link>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <Link
+              href="/account/tv"
+              className="gms-btn gms-btn--primary"
+              style={{ padding: '12px 20px', fontSize: '14px', fontWeight: '800', whiteSpace: 'nowrap' }}
+            >
+              📺 Watch TV →
+            </Link>
+            <Link
+              href="/account/tv?mode=radio"
+              className="gms-btn gms-btn--ghost"
+              style={{ padding: '12px 18px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}
+            >
+              📻 Radios →
+            </Link>
+          </div>
         </div>
 
         {/* Subscription Status Card */}

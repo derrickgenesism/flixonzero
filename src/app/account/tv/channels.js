@@ -263,3 +263,209 @@ export async function getUgandaTvChannels({ includeDisabled = false } = {}) {
   );
   return includeDisabled ? list : list.filter((ch) => ch.enabled !== false);
 }
+
+export const CURATED_UGANDA_RADIOS = [
+  {
+    id: 'F1nVH3SmmOwh6F',
+    name: 'Capital FM 91.3',
+    url: 'https://famelack.com/radio/ug/F1nVH3SmmOwh6F',
+    category: 'Popular FM',
+    tag: '91.3 FM · Kampala Hits',
+    color: '#e50914',
+    short: 'CAP',
+    popular: true,
+    enabled: true,
+  },
+  {
+    id: 'AAGiu7J7VPdL0c',
+    name: 'Radio Simba 97.3',
+    url: 'https://famelack.com/radio/ug/AAGiu7J7VPdL0c',
+    category: 'Luganda',
+    tag: '97.3 FM · Luganda Hits & Talk',
+    color: '#f59e0b',
+    short: 'SMB',
+    popular: true,
+    enabled: true,
+  },
+  {
+    id: 'GtKgIXk2YUNX97',
+    name: '93.3 KFM',
+    url: 'https://famelack.com/radio/ug/GtKgIXk2YUNX97',
+    category: 'News & Talk',
+    tag: '93.3 FM · News & Music',
+    color: '#2563eb',
+    short: 'KFM',
+    popular: true,
+    enabled: true,
+  },
+  {
+    id: 'L0R7gYoXwFh6Ho',
+    name: 'Sanyu FM 88.2',
+    url: 'https://famelack.com/radio/ug/L0R7gYoXwFh6Ho',
+    category: 'Popular FM',
+    tag: '88.2 FM · Classic Hits',
+    color: '#ec4899',
+    short: 'SNY',
+    popular: true,
+    enabled: true,
+  },
+  {
+    id: 'Iaj74wX2yo33kb',
+    name: 'NRG Radio 106.5',
+    url: 'https://famelack.com/radio/ug/Iaj74wX2yo33kb',
+    category: 'Music & Urban',
+    tag: '106.5 FM · Urban & DJs',
+    color: '#8b5cf6',
+    short: 'NRG',
+    popular: true,
+    enabled: true,
+  },
+  {
+    id: 'jI2FtdazIm5UI6',
+    name: 'Next Radio 106.1',
+    url: 'https://famelack.com/radio/ug/jI2FtdazIm5UI6',
+    category: 'Music & Urban',
+    tag: '106.1 FM · Audio Visual',
+    color: '#0ea5e9',
+    short: 'NXT',
+    popular: true,
+    enabled: true,
+  },
+  {
+    id: 'Dlm8j5XGeBTJea',
+    name: 'CBS News',
+    url: 'https://famelack.com/radio/ug/Dlm8j5XGeBTJea',
+    category: 'News & Talk',
+    tag: 'Buganda · News & Culture',
+    color: '#dc2626',
+    short: 'CBS',
+    popular: true,
+    enabled: true,
+  },
+  {
+    id: 'UC7jaFRqULM5UG',
+    name: 'Buddu FM',
+    url: 'https://famelack.com/radio/ug/UC7jaFRqULM5UG',
+    category: 'Luganda',
+    tag: 'Luganda · Masaka & Central',
+    color: '#10b981',
+    short: 'BD',
+    popular: true,
+    enabled: true,
+  },
+  {
+    id: 'MVCsiSTA89YkL6',
+    name: 'Radio West 100.2',
+    url: 'https://famelack.com/radio/ug/MVCsiSTA89YkL6',
+    category: 'Regional',
+    tag: '100.2 FM · Western Uganda',
+    color: '#059669',
+    short: 'RW',
+    popular: true,
+    enabled: true,
+  },
+  {
+    id: 'Bfp10Dme5IR53Q',
+    name: 'Crooze FM',
+    url: 'https://famelack.com/radio/ug/Bfp10Dme5IR53Q',
+    category: 'Regional',
+    tag: '91.2 FM · Mbarara',
+    color: '#f97316',
+    short: 'CRZ',
+    popular: true,
+    enabled: true,
+  },
+  {
+    id: '44P1AS7sCv0AkY',
+    name: 'Busoga One',
+    url: 'https://famelack.com/radio/ug/44P1AS7sCv0AkY',
+    category: 'Regional',
+    tag: '90.6 FM · Eastern Uganda',
+    color: '#14b8a6',
+    short: 'BS1',
+    popular: false,
+    enabled: true,
+  },
+  {
+    id: '86u1WqlJ1O2EHd',
+    name: 'Pearl FM',
+    url: 'https://famelack.com/radio/ug/86u1WqlJ1O2EHd',
+    category: 'Luganda',
+    tag: '107.9 FM · Community',
+    color: '#7c3aed',
+    short: 'PRL',
+    popular: false,
+    enabled: true,
+  },
+];
+
+const EXCLUDED_FOREIGN_RADIOS = new Set([
+  '80s80s christmas',
+  'heart xmas',
+  'greatest hits manchester',
+  'capital fm (uk)',
+  'radio jamaica 94fm',
+  'talk radio europe',
+  'smooth country',
+  'hartford bible students radio',
+  'nbc news radio',
+]);
+
+export async function getUgandaRadioStations() {
+  const merged = [...CURATED_UGANDA_RADIOS];
+  const seenIds = new Set(merged.map((r) => r.id));
+  const seenNames = new Set(merged.map((r) => r.name.toLowerCase().trim()));
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const res = await fetch('https://data.famelack.com/radio/countries/ug.json', {
+      signal: controller.signal,
+      next: { revalidate: 3600 },
+    });
+    clearTimeout(timer);
+
+    if (res.ok) {
+      const remoteList = await res.json();
+      if (Array.isArray(remoteList)) {
+        remoteList.forEach((item, idx) => {
+          if (!item?.nanoid || !item?.name) return;
+          const normName = item.name.toLowerCase().trim();
+          if (
+            seenIds.has(item.nanoid) ||
+            seenNames.has(normName) ||
+            EXCLUDED_FOREIGN_RADIOS.has(normName)
+          ) {
+            return;
+          }
+
+          seenIds.add(item.nanoid);
+          seenNames.add(normName);
+
+          const langs = Array.isArray(item.languages) ? item.languages : [];
+          const isLuganda = langs.includes('lug');
+          const initials = item.name
+            .replace(/[^a-zA-Z0-9\s]/g, '')
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((w) => w[0]?.toUpperCase() || '')
+            .join('');
+
+          merged.push({
+            id: item.nanoid,
+            name: item.name,
+            url: `https://famelack.com/radio/ug/${item.nanoid}`,
+            category: isLuganda ? 'Luganda' : 'All Ugandan FM',
+            tag: isLuganda ? 'Uganda · Luganda FM' : 'Uganda · Live FM',
+            color: FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
+            short: initials || 'FM',
+            popular: false,
+            enabled: true,
+          });
+        });
+      }
+    }
+  } catch (_) {}
+
+  return merged;
+}

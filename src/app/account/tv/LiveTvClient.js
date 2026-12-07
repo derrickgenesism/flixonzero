@@ -3,31 +3,67 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 
-export default function LiveTvClient({ initialChannels = [] }) {
-  const channels = initialChannels.length > 0 ? initialChannels : [];
-  const [activeChannel, setActiveChannel] = useState(channels[0] || null);
+export default function LiveTvClient({
+  initialChannels = [],
+  initialRadios = [],
+  initialMode = 'tv',
+}) {
+  const [mediaMode, setMediaMode] = useState(initialMode === 'radio' ? 'radio' : 'tv');
+  const [activeTv, setActiveTv] = useState(initialChannels[0] || null);
+  const [activeRadio, setActiveRadio] = useState(initialRadios[0] || null);
   const [isLoading, setIsLoading] = useState(true);
   const [reloadSeed, setReloadSeed] = useState(0);
   const [selectedCategory, setSelectedCategory] = useState('All');
+
+  // Global PWA Install State
   const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [isStandalone, setIsStandalone] = useState(false);
   const [showInstallTip, setShowInstallTip] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const playerContainerRef = useRef(null);
 
+  const currentList = mediaMode === 'radio' ? initialRadios : initialChannels;
+  const activeStation = mediaMode === 'radio' ? activeRadio : activeTv;
+
+  // Read global PWA prompt captured at boot in ServiceWorkerRegistrar + listen for future events
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const standaloneMatch =
+        window.matchMedia?.('(display-mode: standalone)')?.matches ||
+        window.navigator?.standalone === true;
+      setIsStandalone(Boolean(standaloneMatch));
+
+      if (window.__flixonDeferredInstallPrompt) {
+        setDeferredPrompt(window.__flixonDeferredInstallPrompt);
+      }
+    }
+
+    const onReady = () => {
+      if (window.__flixonDeferredInstallPrompt) {
+        setDeferredPrompt(window.__flixonDeferredInstallPrompt);
+      }
+    };
     const onPrompt = (e) => {
       e.preventDefault();
+      window.__flixonDeferredInstallPrompt = e;
       setDeferredPrompt(e);
     };
     const onInstalled = () => {
       setDeferredPrompt(null);
+      setIsStandalone(true);
       setShowInstallTip(false);
     };
+
+    window.addEventListener('flixon-pwa-ready', onReady);
     window.addEventListener('beforeinstallprompt', onPrompt);
     window.addEventListener('appinstalled', onInstalled);
+    window.addEventListener('flixon-pwa-installed', onInstalled);
+
     return () => {
+      window.removeEventListener('flixon-pwa-ready', onReady);
       window.removeEventListener('beforeinstallprompt', onPrompt);
       window.removeEventListener('appinstalled', onInstalled);
+      window.removeEventListener('flixon-pwa-installed', onInstalled);
     };
   }, []);
 
@@ -40,35 +76,46 @@ export default function LiveTvClient({ initialChannels = [] }) {
   }, []);
 
   useEffect(() => {
-    if (!activeChannel) return;
+    if (!activeStation) return;
     setIsLoading(true);
-    const timer = setTimeout(() => setIsLoading(false), 1600);
+    const timer = setTimeout(() => setIsLoading(false), 1500);
     return () => clearTimeout(timer);
-  }, [activeChannel?.id, reloadSeed]);
+  }, [activeStation?.id, mediaMode, reloadSeed]);
 
   const categories = useMemo(() => {
     const set = new Set(['All', 'Popular']);
-    channels.forEach((c) => {
+    currentList.forEach((c) => {
       if (c.category) set.add(c.category);
     });
     return Array.from(set);
-  }, [channels]);
+  }, [currentList]);
 
-  const filteredChannels = useMemo(() => {
-    return channels.filter(
+  const filteredStations = useMemo(() => {
+    return currentList.filter(
       (c) =>
         selectedCategory === 'All' ||
         (selectedCategory === 'Popular' && c.popular) ||
         c.category === selectedCategory
     );
-  }, [channels, selectedCategory]);
+  }, [currentList, selectedCategory]);
 
-  const handleSelectChannel = (ch) => {
-    if (ch.id === activeChannel?.id) {
+  const handleModeSwitch = (nextMode) => {
+    if (nextMode === mediaMode) return;
+    setMediaMode(nextMode);
+    setSelectedCategory('All');
+    setReloadSeed((s) => s + 1);
+  };
+
+  const handleSelectStation = (station) => {
+    if (station.id === activeStation?.id) {
       setReloadSeed((s) => s + 1);
       return;
     }
-    setActiveChannel(ch);
+    if (mediaMode === 'radio') {
+      setActiveRadio(station);
+    } else {
+      setActiveTv(station);
+    }
   };
 
   const handleToggleFullscreen = async () => {
@@ -84,71 +131,115 @@ export default function LiveTvClient({ initialChannels = [] }) {
   };
 
   const handleInstallApp = async () => {
-    if (deferredPrompt) {
-      deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === 'accepted') setDeferredPrompt(null);
+    const promptObj = deferredPrompt || (typeof window !== 'undefined' ? window.__flixonDeferredInstallPrompt : null);
+    if (promptObj) {
+      try {
+        await promptObj.prompt();
+        const { outcome } = await promptObj.userChoice;
+        if (outcome === 'accepted') {
+          window.__flixonDeferredInstallPrompt = null;
+          setDeferredPrompt(null);
+          setIsStandalone(true);
+        }
+      } catch (_) {}
       return;
     }
     setShowInstallTip((prev) => !prev);
   };
 
-  if (!activeChannel) {
+  if (!activeStation) {
     return (
       <div style={{ padding: '120px 20px', textAlign: 'center', color: 'var(--text2)' }}>
-        No TV stations available right now.
+        No stations available right now.
       </div>
     );
   }
 
   return (
     <div className="flx-tv-page">
-      {/* Compact Top Control Strip (starts cleanly right below the 80px Navbar) */}
+      {/* Compact Top Control Bar */}
       <div className="flx-tv-topbar">
         <div className="flx-tv-topbar-left">
           <Link href="/account" className="flx-tv-back-btn">
             <span>←</span>
-            <span>Profile</span>
+            <span className="hide-on-mobile">Profile</span>
           </Link>
 
-          <div className="flx-tv-now-badge">
+          {/* Easy TV / Radio Toggle */}
+          <div className="flx-tv-mode-switch" role="tablist" aria-label="Switch between TV and Radio">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mediaMode === 'tv'}
+              onClick={() => handleModeSwitch('tv')}
+              className={`flx-tv-mode-btn${mediaMode === 'tv' ? ' flx-tv-mode-btn--active' : ''}`}
+            >
+              <span>📺</span>
+              <span>TV</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mediaMode === 'radio'}
+              onClick={() => handleModeSwitch('radio')}
+              className={`flx-tv-mode-btn${mediaMode === 'radio' ? ' flx-tv-mode-btn--active' : ''}`}
+            >
+              <span>📻</span>
+              <span>Radio</span>
+            </button>
+          </div>
+
+          <div className="flx-tv-now-badge hide-on-mobile">
             <span className="flx-tv-live-dot" />
-            <span className="flx-tv-now-name">{activeChannel.name}</span>
+            <span className="flx-tv-now-name">{activeStation.name}</span>
           </div>
         </div>
 
+        {/* Right: Slow-Ticking Watch Movies CTA + Controls + PWA Install */}
         <div className="flx-tv-topbar-actions">
+          <Link href="/" className="flx-tv-movies-tick-btn" title="Go to Movies Homepage">
+            <span className="flx-tv-movies-icon">🎬</span>
+            <span>Watch Movies</span>
+            <span className="flx-tv-movies-arrow">→</span>
+          </Link>
+
           <button
             type="button"
             onClick={() => setReloadSeed((s) => s + 1)}
             className="flx-tv-icon-btn"
             title="Reload stream"
           >
-            🔄 <span className="hide-on-mobile">Reload</span>
+            🔄
           </button>
+
           <button
             type="button"
             onClick={handleToggleFullscreen}
-            className="flx-tv-icon-btn"
+            className="flx-tv-icon-btn hide-on-mobile"
             title="Fullscreen"
           >
-            ⛶ <span className="hide-on-mobile">Fullscreen</span>
+            ⛶
           </button>
-          <button
-            type="button"
-            onClick={handleInstallApp}
-            className="flx-tv-app-btn"
-          >
-            📲 <span>{deferredPrompt ? 'Install App' : 'Get App'}</span>
-          </button>
+
+          {!isStandalone && (
+            <button
+              type="button"
+              onClick={handleInstallApp}
+              className="flx-tv-app-btn"
+              title="Install FlixOn as an App"
+            >
+              <span>📲</span>
+              <span>Install App</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Install App Tip Banner */}
+      {/* Fallback PWA Install Tip (shown only on browsers like iOS Safari without native beforeinstallprompt) */}
       {showInstallTip && (
         <div className="flx-tv-install-tip">
           <span>
-            📱 Tap browser menu (<strong>⋮</strong> or <strong>Share</strong>) → <strong>&quot;Add to Home screen&quot;</strong> to keep FlixOn Live TV as an app!
+            📲 <strong>Install FlixOn App:</strong> Open your browser menu (<strong>⋮</strong> on Android or <strong>Share ⎙</strong> on iPhone) and tap <strong>&quot;Install app&quot;</strong> / <strong>&quot;Add to Home screen&quot;</strong>.
           </span>
           <button
             type="button"
@@ -160,7 +251,7 @@ export default function LiveTvClient({ initialChannels = [] }) {
         </div>
       )}
 
-      {/* Full-Width Embedded TV Stage (no competing desktop sidebar, zero side margins on mobile) */}
+      {/* Full-Width Embedded Stage (Famelack TV or Famelack Radio) */}
       <div
         ref={playerContainerRef}
         className={`flx-tv-stage${isFullscreen ? ' flx-tv-stage--fs' : ''}`}
@@ -170,22 +261,24 @@ export default function LiveTvClient({ initialChannels = [] }) {
             <div
               className="flx-tv-loader-badge"
               style={{
-                background: activeChannel.color || '#e50914',
-                boxShadow: `0 0 28px ${activeChannel.color || '#e50914'}88`,
+                background: activeStation.color || '#e50914',
+                boxShadow: `0 0 28px ${activeStation.color || '#e50914'}88`,
               }}
             >
-              {activeChannel.short || 'TV'}
+              {activeStation.short || (mediaMode === 'radio' ? 'FM' : 'TV')}
             </div>
             <div style={{ fontSize: '14px', fontWeight: '700', color: '#fff' }}>
-              Tuning into {activeChannel.name}...
+              {mediaMode === 'radio'
+                ? `Tuning into ${activeStation.name}...`
+                : `Loading ${activeStation.name}...`}
             </div>
           </div>
         )}
 
         <iframe
-          key={`${activeChannel.id}-${reloadSeed}`}
-          src={activeChannel.url}
-          title={activeChannel.name}
+          key={`${mediaMode}-${activeStation.id}-${reloadSeed}`}
+          src={activeStation.url}
+          title={activeStation.name}
           onLoad={() => setIsLoading(false)}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
           allowFullScreen
@@ -194,9 +287,9 @@ export default function LiveTvClient({ initialChannels = [] }) {
         />
       </div>
 
-      {/* Compact Horizontal Scrollable Station Switcher (down & slim below player) */}
+      {/* Compact Horizontal Scrollable Station Switcher Dock */}
       <div className="flx-tv-dock">
-        <div className="flx-tv-dock-header">
+        <div className="flx-tv-dock-top">
           <div className="flx-tv-cat-strip">
             {categories.map((cat) => {
               const active = selectedCategory === cat;
@@ -215,23 +308,27 @@ export default function LiveTvClient({ initialChannels = [] }) {
         </div>
 
         <div className="flx-tv-channel-strip">
-          {filteredChannels.map((ch) => {
-            const isPlaying = ch.id === activeChannel.id;
+          {filteredStations.map((st) => {
+            const isPlaying = st.id === activeStation.id;
             return (
               <button
-                key={ch.id}
+                key={st.id}
                 type="button"
-                onClick={() => handleSelectChannel(ch)}
+                onClick={() => handleSelectStation(st)}
                 className={`flx-tv-ch-chip${isPlaying ? ' flx-tv-ch-chip--active' : ''}`}
               >
                 <span
                   className="flx-tv-ch-badge"
-                  style={{ background: ch.color || '#e50914' }}
+                  style={{ background: st.color || '#e50914' }}
                 >
-                  {ch.short || 'TV'}
+                  {st.short || (mediaMode === 'radio' ? 'FM' : 'TV')}
                 </span>
-                <span className="flx-tv-ch-name">{ch.name}</span>
-                {isPlaying && <span className="flx-tv-ch-live">LIVE</span>}
+                <span className="flx-tv-ch-name">{st.name}</span>
+                {isPlaying && (
+                  <span className="flx-tv-ch-live">
+                    {mediaMode === 'radio' ? 'ON AIR' : 'LIVE'}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -242,6 +339,28 @@ export default function LiveTvClient({ initialChannels = [] }) {
         @keyframes tvPulse {
           0%, 100% { opacity: 1; transform: scale(1); }
           50% { opacity: 0.45; transform: scale(1.25); }
+        }
+
+        /* Calm, noticeable slow tick every 4 seconds (not rapid) */
+        @keyframes slowMovieTick {
+          0%, 62%, 100% {
+            transform: scale(1);
+            box-shadow: 0 2px 10px rgba(229, 9, 20, 0.35);
+          }
+          72% {
+            transform: scale(1.065);
+            box-shadow: 0 0 0 4px rgba(229, 9, 20, 0.25), 0 6px 20px rgba(229, 9, 20, 0.65);
+          }
+          82% {
+            transform: scale(1.02);
+            box-shadow: 0 3px 12px rgba(229, 9, 20, 0.4);
+          }
+        }
+
+        @keyframes slowArrowNudge {
+          0%, 62%, 100% { transform: translateX(0); }
+          72% { transform: translateX(3px); }
+          82% { transform: translateX(0); }
         }
 
         .flx-tv-page {
@@ -258,8 +377,9 @@ export default function LiveTvClient({ initialChannels = [] }) {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 8px;
-          padding: 6px 12px;
+          flex-wrap: wrap;
+          gap: 6px 8px;
+          padding: 7px 10px;
           background: rgba(16, 16, 20, 0.96);
           border-top: 1px solid rgba(255, 255, 255, 0.06);
           border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -268,7 +388,7 @@ export default function LiveTvClient({ initialChannels = [] }) {
         .flx-tv-topbar-left {
           display: flex;
           align-items: center;
-          gap: 8px;
+          gap: 7px;
           min-width: 0;
         }
 
@@ -276,7 +396,7 @@ export default function LiveTvClient({ initialChannels = [] }) {
           display: inline-flex;
           align-items: center;
           gap: 4px;
-          padding: 5px 10px;
+          padding: 6px 10px;
           border-radius: 8px;
           background: rgba(255, 255, 255, 0.07);
           border: 1px solid rgba(255, 255, 255, 0.12);
@@ -287,6 +407,37 @@ export default function LiveTvClient({ initialChannels = [] }) {
           flex-shrink: 0;
         }
 
+        .flx-tv-mode-switch {
+          display: inline-flex;
+          align-items: center;
+          padding: 3px;
+          border-radius: 10px;
+          background: rgba(255, 255, 255, 0.06);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          gap: 2px;
+          flex-shrink: 0;
+        }
+
+        .flx-tv-mode-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 5px 10px;
+          border-radius: 7px;
+          font-size: 12px;
+          font-weight: 700;
+          color: var(--text2);
+          cursor: pointer;
+          transition: all 0.15s ease;
+          white-space: nowrap;
+        }
+
+        .flx-tv-mode-btn--active {
+          background: #e50914;
+          color: #fff;
+          box-shadow: 0 2px 10px rgba(229, 9, 20, 0.45);
+        }
+
         .flx-tv-now-badge {
           display: inline-flex;
           align-items: center;
@@ -294,8 +445,8 @@ export default function LiveTvClient({ initialChannels = [] }) {
           min-width: 0;
           padding: 4px 10px;
           border-radius: 999px;
-          background: rgba(229, 9, 20, 0.14);
-          border: 1px solid rgba(229, 9, 20, 0.35);
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px solid rgba(255, 255, 255, 0.12);
         }
 
         .flx-tv-live-dot {
@@ -309,7 +460,7 @@ export default function LiveTvClient({ initialChannels = [] }) {
 
         .flx-tv-now-name {
           font-size: 12px;
-          font-weight: 800;
+          font-weight: 700;
           color: #fff;
           white-space: nowrap;
           overflow: hidden;
@@ -323,11 +474,33 @@ export default function LiveTvClient({ initialChannels = [] }) {
           flex-shrink: 0;
         }
 
+        .flx-tv-movies-tick-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 6px 12px;
+          border-radius: 999px;
+          background: linear-gradient(135deg, #e50914 0%, #c90812 100%);
+          border: 1px solid rgba(255, 255, 255, 0.25);
+          color: #fff !important;
+          font-size: 12px;
+          font-weight: 800;
+          letter-spacing: 0.2px;
+          text-decoration: none !important;
+          white-space: nowrap;
+          animation: slowMovieTick 4s ease-in-out infinite;
+        }
+
+        .flx-tv-movies-arrow {
+          display: inline-block;
+          animation: slowArrowNudge 4s ease-in-out infinite;
+        }
+
         .flx-tv-icon-btn {
           display: inline-flex;
           align-items: center;
-          gap: 4px;
-          padding: 5px 9px;
+          justify-content: center;
+          padding: 6px 9px;
           border-radius: 8px;
           background: rgba(255, 255, 255, 0.07);
           border: 1px solid rgba(255, 255, 255, 0.12);
@@ -341,13 +514,15 @@ export default function LiveTvClient({ initialChannels = [] }) {
           display: inline-flex;
           align-items: center;
           gap: 4px;
-          padding: 5px 10px;
+          padding: 6px 10px;
           border-radius: 8px;
-          background: #e50914;
+          background: rgba(255, 255, 255, 0.12);
+          border: 1px solid rgba(255, 255, 255, 0.22);
           color: #fff;
           font-size: 11.5px;
           font-weight: 800;
           cursor: pointer;
+          white-space: nowrap;
         }
 
         .flx-tv-install-tip {
@@ -363,7 +538,6 @@ export default function LiveTvClient({ initialChannels = [] }) {
           font-size: 12px;
         }
 
-        /* Edge-to-edge on mobile, tall enough so embedded player & built-in navigation fit without clipping */
         .flx-tv-stage {
           position: relative;
           width: 100%;
@@ -412,14 +586,13 @@ export default function LiveTvClient({ initialChannels = [] }) {
           z-index: 2;
         }
 
-        /* Compact Scrollable TV Station Dock Below the Player */
         .flx-tv-dock {
           padding: 10px 12px 6px;
           background: #0d0d10;
           border-bottom: 1px solid rgba(255, 255, 255, 0.06);
         }
 
-        .flx-tv-dock-header {
+        .flx-tv-dock-top {
           margin-bottom: 8px;
         }
 
@@ -509,7 +682,6 @@ export default function LiveTvClient({ initialChannels = [] }) {
           border-radius: 999px;
         }
 
-        /* Edge-to-edge on mobile, pushed up to top (no wasted 80px navbar space) so embedded page & navigation are completely visible */
         @media (max-width: 959px) {
           .flx-nav {
             display: none !important;
@@ -522,9 +694,16 @@ export default function LiveTvClient({ initialChannels = [] }) {
             height: calc(100dvh - 190px);
             min-height: 440px;
           }
+          .flx-tv-movies-tick-btn {
+            padding: 5px 10px;
+            font-size: 11px;
+          }
+          .flx-tv-app-btn {
+            padding: 5px 8px;
+            font-size: 11px;
+          }
         }
 
-        /* Desktop: full-width embedded screen inside viewport, slim bottom dock */
         @media (min-width: 960px) {
           .flx-tv-page {
             padding-bottom: 16px;

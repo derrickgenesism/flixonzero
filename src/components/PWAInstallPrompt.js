@@ -7,24 +7,41 @@ export default function PWAInstallPrompt() {
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.__flixonDeferredInstallPrompt) {
+      setDeferredPrompt(window.__flixonDeferredInstallPrompt);
+      setIsVisible(true);
+    }
+
+    const onGlobalReady = () => {
+      if (window.__flixonDeferredInstallPrompt) {
+        setDeferredPrompt(window.__flixonDeferredInstallPrompt);
+        setIsVisible(true);
+      }
+    };
+
     const handler = (e) => {
-      // Prevent the mini-infobar from appearing on mobile
       e.preventDefault();
-      // Stash the event so it can be triggered later.
+      window.__flixonDeferredInstallPrompt = e;
       setDeferredPrompt(e);
       setIsVisible(true);
     };
 
-    window.addEventListener('beforeinstallprompt', handler);
-
-    // If already installed, don't show
-    window.addEventListener('appinstalled', () => {
+    const onInstalled = () => {
       setIsVisible(false);
       setDeferredPrompt(null);
-    });
+      window.__flixonDeferredInstallPrompt = null;
+    };
+
+    window.addEventListener('beforeinstallprompt', handler);
+    window.addEventListener('flixon-pwa-ready', onGlobalReady);
+    window.addEventListener('appinstalled', onInstalled);
+    window.addEventListener('flixon-pwa-installed', onInstalled);
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handler);
+      window.removeEventListener('flixon-pwa-ready', onGlobalReady);
+      window.removeEventListener('appinstalled', onInstalled);
+      window.removeEventListener('flixon-pwa-installed', onInstalled);
     };
   }, []);
 
