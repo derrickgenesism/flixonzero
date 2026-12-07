@@ -63,6 +63,10 @@ export default function AdminSidebar({ unreadSupportCount, pendingPayoutsCount =
             <span>📲</span>
             <span>App Downloads & Storage</span>
           </Link>
+          <Link href="/admin/tv-analytics" style={{ color: '#4ade80', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span>📺</span>
+            <span>TV &amp; Radio Analytics</span>
+          </Link>
           <Link href="/admin/movies/upload" style={{ color: '#fff', fontSize: '14px' }}>⬆ Direct Upload</Link>
           <Link href="/admin/movies/compress-existing" style={{ color: '#fff', fontSize: '14px' }}>🗜 Squeeze VPS Compressor</Link>
           <Link href="/admin/movies/quarantine" style={{ color: '#e50914', fontSize: '14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

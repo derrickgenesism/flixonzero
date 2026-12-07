@@ -125,8 +125,104 @@ export default async function AccountPage() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
       <Navbar />
-      <main style={{ maxWidth: '900px', margin: '0 auto', padding: '100px 20px 60px', boxSizing: 'border-box', width: '100%' }}>
-        <h1 style={{ fontSize: '32px', fontWeight: '900', marginBottom: '24px' }}>My Account</h1>
+      <main style={{ maxWidth: '900px', margin: '0 auto', padding: '96px 20px 60px', boxSizing: 'border-box', width: '100%' }}>
+        {/* ── INDEPENDENT PARTITION 1: WATCH TELEVISION & LISTEN TO RADIO ── */}
+        <section
+          aria-label="Watch Television and Listen to Radio"
+          style={{
+            background: 'linear-gradient(145deg, #161822 0%, #111116 55%, #1d0d11 100%)',
+            borderRadius: '20px',
+            padding: '24px 26px',
+            marginBottom: '26px',
+            border: '1px solid rgba(229, 9, 20, 0.42)',
+            boxShadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
+            boxSizing: 'border-box',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  background: '#e50914',
+                  color: '#fff',
+                  fontSize: '10.5px',
+                  fontWeight: '900',
+                  letterSpacing: '0.8px',
+                  padding: '3px 10px',
+                  borderRadius: '999px',
+                }}
+              >
+                ● LIVE BROADCAST STUDIO
+              </span>
+              <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#93c5fd', background: 'rgba(59,130,246,0.14)', border: '1px solid rgba(59,130,246,0.3)', padding: '2px 9px', borderRadius: '999px' }}>
+                UGANDA TV &amp; FM RADIO
+              </span>
+            </div>
+            <span style={{ fontSize: '11.5px', color: 'var(--text3)', fontWeight: '600' }}>
+              Included Free in Your Account
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '18px' }}>
+            <div style={{ flex: '1 1 300px', minWidth: 0 }}>
+              <h1 style={{ margin: '0 0 8px', fontSize: '24px', fontWeight: '900', color: '#fff', letterSpacing: '-0.3px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <span>📺</span>
+                <span>Watch Television &amp; Listen to Radio</span>
+              </h1>
+              <p style={{ margin: '0 0 14px', color: '#cbd5e1', fontSize: '13.5px', lineHeight: '1.55' }}>
+                Switch into Live Ugandan TV stations or listen to top Ugandan FM radio stations anytime directly inside FlixOn.
+              </p>
+
+              {/* Station Preview Chips */}
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {['📺 Bukedde TV', '📺 NBS TV', '📺 Spark TV', '📺 UBC TV', '📻 Capital FM 91.3', '📻 Radio Simba 97.3'].map((tag) => (
+                  <span
+                    key={tag}
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: '700',
+                      color: '#e2e8f0',
+                      background: 'rgba(255,255,255,0.06)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      padding: '4px 9px',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: '200px', flex: '0 1 230px' }}>
+              <Link
+                href="/account/tv"
+                className="gms-btn gms-btn--primary"
+                style={{ padding: '13px 20px', fontSize: '14.5px', fontWeight: '800', width: '100%', justifyContent: 'center' }}
+              >
+                📺 Watch TV Now →
+              </Link>
+              <Link
+                href="/account/tv?mode=radio"
+                className="gms-btn gms-btn--ghost"
+                style={{ padding: '11px 20px', fontSize: '13.5px', fontWeight: '700', width: '100%', justifyContent: 'center', background: 'rgba(255,255,255,0.06)', borderColor: 'rgba(255,255,255,0.16)' }}
+              >
+                📻 Listen to Radio →
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* Clean Visual Partition Divider between Live Broadcast & Profile Settings */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '22px' }}>
+          <span style={{ fontSize: '11px', fontWeight: '800', letterSpacing: '1.2px', textTransform: 'uppercase', color: 'var(--text3)', whiteSpace: 'nowrap' }}>
+            My Profile &amp; Account
+          </span>
+          <div style={{ flex: 1, height: '1px', background: 'rgba(255,255,255,0.09)' }} />
+        </div>
 
         {hasPendingManual && (
           <div style={{ background: 'rgba(2, 132, 199, 0.12)', border: '1px solid rgba(56, 189, 248, 0.35)', borderRadius: '12px', padding: '16px 20px', marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '14px', boxSizing: 'border-box' }}>
@@ -142,11 +238,9 @@ export default async function AccountPage() {
           </div>
         )}
 
-        {/* Quick Navigation Links */}
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '20px' }}>
+        {/* Quick Navigation Links (Profile-only actions — kept cleanly separate from Watch TV/Radio) */}
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '24px' }}>
           {[
-            { href: '/account/tv', label: '📺 Watch TV', highlight: true },
-            { href: '/account/tv?mode=radio', label: '📻 Listen Radio', highlight: false },
             { href: '/my-list', label: '❤️ My List' },
             { href: '/account/referrals', label: '💰 Partner Dashboard' },
             { href: '/checkout', label: '💳 View VIP Plans' },
@@ -155,76 +249,12 @@ export default async function AccountPage() {
             <Link
               key={l.href}
               href={l.href}
-              className={`gms-btn ${l.highlight ? 'gms-btn--primary' : 'gms-btn--ghost'}`}
+              className="gms-btn gms-btn--ghost"
               style={{ padding: '9px 16px', fontSize: '13px', whiteSpace: 'nowrap' }}
             >
               {l.label}
             </Link>
           ))}
-        </div>
-
-        {/* Watch Television & Radio Featured Card (Logged-in Profile Only) */}
-        <div
-          style={{
-            background: 'linear-gradient(135deg, rgba(229,9,20,0.16) 0%, rgba(20,20,22,0.95) 60%, rgba(20,20,22,1) 100%)',
-            borderRadius: '16px',
-            padding: '22px 26px',
-            marginBottom: '24px',
-            border: '1px solid rgba(229,9,20,0.35)',
-            boxSizing: 'border-box',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '16px',
-          }}
-        >
-          <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  background: '#e50914',
-                  color: '#fff',
-                  fontSize: '10px',
-                  fontWeight: '800',
-                  letterSpacing: '0.7px',
-                  padding: '2px 8px',
-                  borderRadius: '999px',
-                }}
-              >
-                ● LIVE UGANDA
-              </span>
-              <span style={{ fontSize: '12px', fontWeight: '700', color: '#fca5a5' }}>
-                TV &amp; FM RADIO
-              </span>
-            </div>
-            <h2 style={{ margin: '0 0 6px', fontSize: '20px', fontWeight: '900', color: '#fff' }}>
-              📺 Watch Television &amp; Listen to Radio
-            </h2>
-            <p style={{ margin: 0, color: 'var(--text2)', fontSize: '13.5px', lineHeight: '1.5' }}>
-              Stream Ugandan TV stations &amp; FM radios live — Bukedde TV, NBS TV, Spark TV, Capital FM, Radio Simba, 93.3 KFM &amp; more.
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <Link
-              href="/account/tv"
-              className="gms-btn gms-btn--primary"
-              style={{ padding: '12px 20px', fontSize: '14px', fontWeight: '800', whiteSpace: 'nowrap' }}
-            >
-              📺 Watch TV →
-            </Link>
-            <Link
-              href="/account/tv?mode=radio"
-              className="gms-btn gms-btn--ghost"
-              style={{ padding: '12px 18px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}
-            >
-              📻 Radios →
-            </Link>
-          </div>
         </div>
 
         {/* Subscription Status Card */}

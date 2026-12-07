@@ -1,5 +1,6 @@
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import DashboardClient from './DashboardClient';
+import { getTvRadioAnalytics } from '@/lib/tvRadioAnalytics';
 
 export const metadata = {
   title: 'Analytics Dashboard — Flixon Admin',
@@ -346,6 +347,8 @@ export default async function AdminDashboardPage() {
   const freeTrafficShareToday = visitsToday > 0 ? ((freeVisitsToday / visitsToday) * 100).toFixed(1) : '0';
   const freeTrafficShareThisMonth = visitsThisMonth > 0 ? ((freeVisitsThisMonth / visitsThisMonth) * 100).toFixed(1) : '0';
 
+  const tvRadioData = await getTvRadioAnalytics().catch(() => null);
+
   return (
     <DashboardClient
       stats={{
@@ -415,6 +418,13 @@ export default async function AdminDashboardPage() {
         // Real-Time Active Users
         onlineNowCount: liveActiveUsers.filter(u => u.isOnline).length,
         activeTodayCount: liveActiveUsers.length,
+        tvRadioSummary: tvRadioData ? {
+          watchingTvNow: tvRadioData.live?.watchingTvNow || 0,
+          listeningRadioNow: tvRadioData.live?.listeningRadioNow || 0,
+          visitsToday: tvRadioData.kpis?.visitsToday || 0,
+          uniqueToday: tvRadioData.kpis?.uniqueToday || 0,
+          topStation: tvRadioData.topTvStations?.[0]?.name || tvRadioData.topRadioStations?.[0]?.name || '—',
+        } : null,
       }}
       transactions={enrichedTxs}
       recentSignups={recentSignups}

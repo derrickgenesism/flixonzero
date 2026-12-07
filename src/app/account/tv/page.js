@@ -1,4 +1,5 @@
 import { createClient } from '@/utils/supabase/server';
+import { createAdminClient } from '@/utils/supabase/admin';
 import { redirect } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import LiveTvClient from './LiveTvClient';
@@ -24,10 +25,24 @@ export default async function WatchTvPage({ searchParams }) {
   const resolvedParams = await searchParams;
   const initialMode = resolvedParams?.mode === 'radio' ? 'radio' : 'tv';
 
-  const [channels, radios] = await Promise.all([
+  const admin = createAdminClient();
+
+  const [channels, radios, moviesRes] = await Promise.all([
     getUgandaTvChannels(),
     getUgandaRadioStations(),
+    admin
+      .from('movies')
+      .select('id, title, description, thumbnail_url, release_year, categories')
+      .neq('type', 'broken_quarantine')
+      .neq('is_coming_soon', true)
+      .not('thumbnail_url', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(35),
   ]);
+
+  const suggestedMovies = (moviesRes?.data || []).filter(
+    (m) => m?.id && m?.title && m?.thumbnail_url
+  );
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
@@ -36,6 +51,7 @@ export default async function WatchTvPage({ searchParams }) {
         initialChannels={channels}
         initialRadios={radios}
         initialMode={initialMode}
+        suggestedMovies={suggestedMovies}
       />
     </div>
   );

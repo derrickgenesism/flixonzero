@@ -1,12 +1,28 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
+
+const FIRST_FIVE_INTERVAL_MS = 90 * 1000; // 1.5 minutes for the first 5 suggestions
+const AFTER_FIVE_INTERVAL_MS = 300 * 1000; // 5 minutes after 5 suggestions
+const TOAST_VISIBLE_MS = 24 * 1000; // 24 seconds visible per suggestion
+
+function getClientIds() {
+  if (typeof window === 'undefined') return { visitorId: '', sessionId: '' };
+  let visitorId = '';
+  let sessionId = '';
+  try {
+    visitorId = window.localStorage.getItem('flx_vid') || '';
+    sessionId = window.sessionStorage.getItem('flx_sid') || '';
+  } catch (_) {}
+  return { visitorId, sessionId };
+}
 
 export default function LiveTvClient({
   initialChannels = [],
   initialRadios = [],
   initialMode = 'tv',
+  suggestedMovies = [],
 }) {
   const [mediaMode, setMediaMode] = useState(initialMode === 'radio' ? 'radio' : 'tv');
   const [activeTv, setActiveTv] = useState(initialChannels[0] || null);
@@ -22,10 +38,105 @@ export default function LiveTvClient({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const playerContainerRef = useRef(null);
 
+  // Smart Movie Suggestion State
+  const [activeSuggestion, setActiveSuggestion] = useState(null);
+  const [suggestionHover, setSuggestionHover] = useState(false);
+  const suggestionCountRef = useRef(0);
+  const movieCursorRef = useRef(0);
+
+  // Shuffle movies once on mount so suggestions feel varied per session
+  const moviePool = useMemo(() => {
+    const arr = [...(suggestedMovies || [])];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }, [suggestedMovies]);
+
   const currentList = mediaMode === 'radio' ? initialRadios : initialChannels;
   const activeStation = mediaMode === 'radio' ? activeRadio : activeTv;
 
-  // Read global PWA prompt captured at boot in ServiceWorkerRegistrar + listen for future events
+  // Broadcast Analytics Tracker (play + 30s live heartbeat)
+  const sendBroadcastPing = useCallback(
+    (action, extra = {}) => {
+      if (!activeStation) return;
+      const { visitorId, sessionId } = getClientIds();
+      fetch('/api/tv/track', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({
+          action,
+          mode: mediaMode,
+          stationId: activeStation.id,
+          stationName: activeStation.name,
+          visitorId,
+          sessionId,
+          ...extra,
+        }),
+      }).catch(() => {});
+    },
+    [activeStation, mediaMode]
+  );
+
+  // Track station / mode change immediately
+  useEffect(() => {
+    if (!activeStation) return;
+    sendBroadcastPing('play');
+  }, [activeStation?.id, mediaMode, sendBroadcastPing]);
+
+  // Live 30s heartbeat so admin dashboard knows exact live Watching TV / Listening Radio counts
+  useEffect(() => {
+    if (!activeStation) return;
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      sendBroadcastPing('heartbeat');
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [activeStation, sendBroadcastPing]);
+
+  // Smart Movie Suggestion Cadence:
+  // Every 1.5 minutes (90s) for the first 5 suggestions, then every 5 minutes (300s) thereafter
+  useEffect(() => {
+    if (!moviePool || moviePool.length === 0) return;
+
+    let nextTimer = null;
+    let cancelled = false;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const count = suggestionCountRef.current;
+      const delay = count < 5 ? FIRST_FIVE_INTERVAL_MS : AFTER_FIVE_INTERVAL_MS;
+
+      nextTimer = setTimeout(() => {
+        if (cancelled) return;
+        const idx = movieCursorRef.current % moviePool.length;
+        movieCursorRef.current += 1;
+        suggestionCountRef.current += 1;
+
+        setActiveSuggestion(moviePool[idx]);
+        scheduleNext();
+      }, delay);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (nextTimer) clearTimeout(nextTimer);
+    };
+  }, [moviePool]);
+
+  // Gently auto-hide the movie notification after 24s (pauses if hovered)
+  useEffect(() => {
+    if (!activeSuggestion || suggestionHover) return;
+    const hideTimer = setTimeout(() => {
+      setActiveSuggestion(null);
+    }, TOAST_VISIBLE_MS);
+    return () => clearTimeout(hideTimer);
+  }, [activeSuggestion, suggestionHover]);
+
+  // Global PWA prompt listener
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const standaloneMatch =
@@ -131,7 +242,9 @@ export default function LiveTvClient({
   };
 
   const handleInstallApp = async () => {
-    const promptObj = deferredPrompt || (typeof window !== 'undefined' ? window.__flixonDeferredInstallPrompt : null);
+    const promptObj =
+      deferredPrompt ||
+      (typeof window !== 'undefined' ? window.__flixonDeferredInstallPrompt : null);
     if (promptObj) {
       try {
         await promptObj.prompt();
@@ -147,6 +260,13 @@ export default function LiveTvClient({
     setShowInstallTip((prev) => !prev);
   };
 
+  const handleSuggestionClick = (movie) => {
+    sendBroadcastPing('movie_suggestion_click', {
+      movieId: movie.id,
+      movieTitle: movie.title,
+    });
+  };
+
   if (!activeStation) {
     return (
       <div style={{ padding: '120px 20px', textAlign: 'center', color: 'var(--text2)' }}>
@@ -154,6 +274,10 @@ export default function LiveTvClient({
       </div>
     );
   }
+
+  const suggestionVj = Array.isArray(activeSuggestion?.categories)
+    ? activeSuggestion.categories.find((c) => typeof c === 'string' && c.toLowerCase().startsWith('vj '))
+    : null;
 
   return (
     <div className="flx-tv-page">
@@ -198,7 +322,7 @@ export default function LiveTvClient({
         {/* Right: Slow-Ticking Watch Movies CTA + Controls + PWA Install */}
         <div className="flx-tv-topbar-actions">
           <Link href="/" className="flx-tv-movies-tick-btn" title="Go to Movies Homepage">
-            <span className="flx-tv-movies-icon">🎬</span>
+            <span>🎬</span>
             <span>Watch Movies</span>
             <span className="flx-tv-movies-arrow">→</span>
           </Link>
@@ -235,7 +359,7 @@ export default function LiveTvClient({
         </div>
       </div>
 
-      {/* Fallback PWA Install Tip (shown only on browsers like iOS Safari without native beforeinstallprompt) */}
+      {/* Fallback PWA Install Tip */}
       {showInstallTip && (
         <div className="flx-tv-install-tip">
           <span>
@@ -335,13 +459,59 @@ export default function LiveTvClient({
         </div>
       </div>
 
+      {/* Smart Movie Suggestion Notification Card */}
+      {activeSuggestion && (
+        <div
+          className="flx-movie-suggest-toast"
+          onMouseEnter={() => setSuggestionHover(true)}
+          onMouseLeave={() => setSuggestionHover(false)}
+          role="dialog"
+          aria-label="Recommended Movie on FlixOn"
+        >
+          <button
+            type="button"
+            onClick={() => setActiveSuggestion(null)}
+            className="flx-movie-suggest-close"
+            title="Dismiss suggestion"
+            aria-label="Close movie suggestion"
+          >
+            ✕
+          </button>
+
+          <Link
+            href={`/movie/${activeSuggestion.id}`}
+            onClick={() => handleSuggestionClick(activeSuggestion)}
+            className="flx-movie-suggest-link"
+          >
+            <img
+              src={activeSuggestion.thumbnail_url}
+              alt={activeSuggestion.title}
+              className="flx-movie-suggest-thumb"
+            />
+            <div className="flx-movie-suggest-body">
+              <div className="flx-movie-suggest-eyebrow">
+                <span>🎬 WATCH THIS MOVIE</span>
+                {suggestionVj && <span className="flx-movie-suggest-vj">{suggestionVj}</span>}
+              </div>
+              <div className="flx-movie-suggest-title">
+                {activeSuggestion.title}
+                {activeSuggestion.release_year ? ` (${activeSuggestion.release_year})` : ''}
+              </div>
+              <p className="flx-movie-suggest-desc">
+                {activeSuggestion.description || 'Stream this trending movie now on FlixOn.'}
+              </p>
+              <span className="flx-movie-suggest-cta">Watch Movie Now →</span>
+            </div>
+          </Link>
+        </div>
+      )}
+
       <style>{`
         @keyframes tvPulse {
           0%, 100% { opacity: 1; transform: scale(1); }
           50% { opacity: 0.45; transform: scale(1.25); }
         }
 
-        /* Calm, noticeable slow tick every 4 seconds (not rapid) */
         @keyframes slowMovieTick {
           0%, 62%, 100% {
             transform: scale(1);
@@ -361,6 +531,11 @@ export default function LiveTvClient({
           0%, 62%, 100% { transform: translateX(0); }
           72% { transform: translateX(3px); }
           82% { transform: translateX(0); }
+        }
+
+        @keyframes suggestSlideUp {
+          from { opacity: 0; transform: translateY(16px) scale(0.97); }
+          to { opacity: 1; transform: translateY(0) scale(1); }
         }
 
         .flx-tv-page {
@@ -682,6 +857,111 @@ export default function LiveTvClient({
           border-radius: 999px;
         }
 
+        /* Smart Movie Suggestion Notification Toast */
+        .flx-movie-suggest-toast {
+          position: fixed;
+          right: 16px;
+          bottom: 20px;
+          z-index: 9500;
+          width: min(350px, calc(100vw - 24px));
+          background: rgba(18, 18, 22, 0.96);
+          backdrop-filter: blur(14px);
+          -webkit-backdrop-filter: blur(14px);
+          border: 1px solid rgba(229, 9, 20, 0.55);
+          border-radius: 14px;
+          box-shadow: 0 18px 45px rgba(0, 0, 0, 0.75);
+          padding: 10px;
+          animation: suggestSlideUp 0.35s ease;
+        }
+
+        .flx-movie-suggest-close {
+          position: absolute;
+          top: 6px;
+          right: 8px;
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          background: rgba(255, 255, 255, 0.08);
+          color: #cbd5e1;
+          font-size: 12px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+        }
+
+        .flx-movie-suggest-link {
+          display: flex;
+          gap: 11px;
+          align-items: center;
+          text-decoration: none;
+          color: #fff;
+          padding-right: 16px;
+        }
+
+        .flx-movie-suggest-thumb {
+          width: 58px;
+          height: 84px;
+          object-fit: cover;
+          border-radius: 8px;
+          flex-shrink: 0;
+          background: #222;
+        }
+
+        .flx-movie-suggest-body {
+          flex: 1;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+        }
+
+        .flx-movie-suggest-eyebrow {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 9.5px;
+          font-weight: 900;
+          letter-spacing: 0.6px;
+          color: #ff4d57;
+        }
+
+        .flx-movie-suggest-vj {
+          background: rgba(56, 189, 248, 0.16);
+          color: #38bdf8;
+          padding: 1px 5px;
+          border-radius: 4px;
+          font-size: 9px;
+          font-weight: 800;
+        }
+
+        .flx-movie-suggest-title {
+          font-size: 13.5px;
+          font-weight: 800;
+          color: #fff;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        .flx-movie-suggest-desc {
+          margin: 0;
+          font-size: 11px;
+          color: #a1a1aa;
+          line-height: 1.35;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+
+        .flx-movie-suggest-cta {
+          font-size: 11px;
+          font-weight: 800;
+          color: #4ade80;
+          margin-top: 2px;
+        }
+
         @media (max-width: 959px) {
           .flx-nav {
             display: none !important;
@@ -701,6 +981,12 @@ export default function LiveTvClient({
           .flx-tv-app-btn {
             padding: 5px 8px;
             font-size: 11px;
+          }
+          .flx-movie-suggest-toast {
+            left: 12px;
+            right: 12px;
+            bottom: 72px;
+            width: auto;
           }
         }
 

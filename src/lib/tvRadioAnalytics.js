@@ -1,0 +1,300 @@
+import { createAdminClient } from '@/utils/supabase/admin';
+
+const PRESENCE_TTL_MS = 75 * 1000; // 75 seconds active window
+
+function getPresenceMap() {
+  if (!globalThis.__flixonBroadcastPresence) {
+    globalThis.__flixonBroadcastPresence = new Map();
+  }
+  return globalThis.__flixonBroadcastPresence;
+}
+
+export function pruneAndGetLivePresence() {
+  const map = getPresenceMap();
+  const cutoff = Date.now() - PRESENCE_TTL_MS;
+  for (const [key, entry] of map.entries()) {
+    if (!entry?.updatedAtMs || entry.updatedAtMs < cutoff) {
+      map.delete(key);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+}
+
+export function detectDeviceLabel(ua = '') {
+  const s = String(ua || '').toLowerCase();
+  if (/iphone|ipad|ipod/.test(s)) return 'iPhone / iOS';
+  if (/android/.test(s)) return 'Android';
+  if (/windows/.test(s)) return 'Windows';
+  if (/macintosh|mac os/.test(s)) return 'Mac';
+  if (/linux/.test(s)) return 'Linux';
+  return 'Other';
+}
+
+export function updateLivePresence({
+  sessionId,
+  visitorId,
+  userId,
+  email,
+  mode,
+  stationId,
+  stationName,
+  userAgent,
+}) {
+  if (!sessionId && !visitorId) return;
+  const map = getPresenceMap();
+  const key = sessionId || visitorId;
+  const existing = map.get(key);
+
+  map.set(key, {
+    key,
+    sessionId: sessionId || existing?.sessionId || null,
+    visitorId: visitorId || existing?.visitorId || null,
+    userId: userId || existing?.userId || null,
+    email: email || existing?.email || null,
+    mode: mode === 'radio' ? 'radio' : 'tv',
+    stationId: stationId || existing?.stationId || '',
+    stationName: stationName || existing?.stationName || 'Unknown Station',
+    device: detectDeviceLabel(userAgent || existing?.userAgent),
+    userAgent: userAgent || existing?.userAgent || '',
+    startedAtMs: existing?.startedAtMs || Date.now(),
+    updatedAtMs: Date.now(),
+  });
+}
+
+function parseTvPath(path = '') {
+  try {
+    const qIdx = path.indexOf('?');
+    if (qIdx === -1) return { mode: 'tv', station: '', event: 'visit', movie: '' };
+    const params = new URLSearchParams(path.slice(qIdx + 1));
+    return {
+      mode: params.get('mode') === 'radio' ? 'radio' : 'tv',
+      station: params.get('station') || '',
+      event: params.get('event') || 'play',
+      movie: params.get('movie') || '',
+    };
+  } catch {
+    return { mode: 'tv', station: '', event: 'visit', movie: '' };
+  }
+}
+
+export async function getTvRadioAnalytics() {
+  const supabase = createAdminClient();
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const yesterdayStart = new Date(todayStart);
+  yesterdayStart.setDate(yesterdayStart.getDate() - 1);
+  const weekStart = new Date(todayStart);
+  weekStart.setDate(todayStart.getDate() - todayStart.getDay());
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+
+  const [
+    { data: rows, error },
+    { count: allTimeCount },
+  ] = await Promise.all([
+    supabase
+      .from('site_visits')
+      .select('id, visitor_id, session_id, user_id, path, user_agent, created_at')
+      .ilike('path', '/account/tv%')
+      .order('created_at', { ascending: false })
+      .limit(5000),
+    supabase
+      .from('site_visits')
+      .select('id', { count: 'exact', head: true })
+      .ilike('path', '/account/tv%'),
+  ]);
+
+  if (error) {
+    console.error('[TV Analytics Error]:', error.message);
+  }
+
+  const allRows = rows || [];
+
+  // Live right now from presence map
+  const liveListeners = pruneAndGetLivePresence();
+  const liveTvList = liveListeners.filter((l) => l.mode === 'tv');
+  const liveRadioList = liveListeners.filter((l) => l.mode === 'radio');
+
+  const liveStationBreakdownMap = {};
+  liveListeners.forEach((l) => {
+    const k = `${l.mode}|${l.stationName}`;
+    if (!liveStationBreakdownMap[k]) {
+      liveStationBreakdownMap[k] = { mode: l.mode, station: l.stationName, count: 0 };
+    }
+    liveStationBreakdownMap[k].count += 1;
+  });
+  const liveStationBreakdown = Object.values(liveStationBreakdownMap).sort((a, b) => b.count - a.count);
+
+  // Period buckets
+  const todayUniqueVisitors = new Set();
+  const yesterdayUniqueVisitors = new Set();
+  const weekUniqueVisitors = new Set();
+  const monthUniqueVisitors = new Set();
+  const allUniqueVisitors = new Set();
+
+  let visitsToday = 0;
+  let visitsYesterday = 0;
+  let visitsWeek = 0;
+  let visitsMonth = 0;
+
+  let tvPlaysToday = 0;
+  let radioPlaysToday = 0;
+  let tvPlaysAll = 0;
+  let radioPlaysAll = 0;
+  let suggestionClicksToday = 0;
+  let suggestionClicksAll = 0;
+
+  const tvStationStats = {};
+  const radioStationStats = {};
+  const suggestionMovieStats = {};
+  const deviceStats = {};
+
+  allRows.forEach((r) => {
+    const dt = new Date(r.created_at);
+    const vid = r.visitor_id || r.session_id || String(r.id);
+    const parsed = parseTvPath(r.path);
+    const device = detectDeviceLabel(r.user_agent);
+
+    deviceStats[device] = (deviceStats[device] || 0) + 1;
+    allUniqueVisitors.add(vid);
+
+    const isToday = dt >= todayStart;
+    const isYesterday = dt >= yesterdayStart && dt < todayStart;
+    const isWeek = dt >= weekStart;
+    const isMonth = dt >= monthStart;
+
+    if (isToday) {
+      visitsToday++;
+      todayUniqueVisitors.add(vid);
+    } else if (isYesterday) {
+      visitsYesterday++;
+      yesterdayUniqueVisitors.add(vid);
+    }
+    if (isWeek) {
+      visitsWeek++;
+      weekUniqueVisitors.add(vid);
+    }
+    if (isMonth) {
+      visitsMonth++;
+      monthUniqueVisitors.add(vid);
+    }
+
+    if (parsed.event === 'movie_suggestion_click') {
+      suggestionClicksAll++;
+      if (isToday) suggestionClicksToday++;
+      if (parsed.movie) {
+        if (!suggestionMovieStats[parsed.movie]) {
+          suggestionMovieStats[parsed.movie] = { title: parsed.movie, clicks: 0 };
+        }
+        suggestionMovieStats[parsed.movie].clicks += 1;
+      }
+      return;
+    }
+
+    if (parsed.mode === 'radio') {
+      radioPlaysAll++;
+      if (isToday) radioPlaysToday++;
+      if (parsed.station) {
+        if (!radioStationStats[parsed.station]) {
+          radioStationStats[parsed.station] = { name: parsed.station, plays: 0, visitors: new Set(), playsToday: 0 };
+        }
+        radioStationStats[parsed.station].plays += 1;
+        if (isToday) radioStationStats[parsed.station].playsToday += 1;
+        radioStationStats[parsed.station].visitors.add(vid);
+      }
+    } else {
+      tvPlaysAll++;
+      if (isToday) tvPlaysToday++;
+      if (parsed.station) {
+        if (!tvStationStats[parsed.station]) {
+          tvStationStats[parsed.station] = { name: parsed.station, plays: 0, visitors: new Set(), playsToday: 0 };
+        }
+        tvStationStats[parsed.station].plays += 1;
+        if (isToday) tvStationStats[parsed.station].playsToday += 1;
+        tvStationStats[parsed.station].visitors.add(vid);
+      }
+    }
+  });
+
+  // Resolve user emails for recent activity rows
+  const recentRows = allRows.slice(0, 60);
+  const userIdsToResolve = Array.from(
+    new Set(recentRows.map((r) => r.user_id).filter(Boolean))
+  ).slice(0, 40);
+
+  const emailMap = {};
+  if (userIdsToResolve.length > 0) {
+    const lookups = await Promise.allSettled(
+      userIdsToResolve.map((uid) => supabase.auth.admin.getUserById(uid))
+    );
+    lookups.forEach((res, idx) => {
+      if (res.status === 'fulfilled' && res.value?.data?.user?.email) {
+        emailMap[userIdsToResolve[idx]] = res.value.data.user.email;
+      }
+    });
+  }
+
+  const recentActivity = recentRows.map((r) => {
+    const parsed = parseTvPath(r.path);
+    return {
+      id: r.id,
+      email: r.user_id ? emailMap[r.user_id] || 'Member' : 'Guest',
+      visitorId: r.visitor_id ? `${r.visitor_id.slice(0, 8)}...` : '—',
+      mode: parsed.mode,
+      station: parsed.station || (parsed.event === 'movie_suggestion_click' ? parsed.movie : 'Watch TV Hub'),
+      event: parsed.event,
+      device: detectDeviceLabel(r.user_agent),
+      createdAt: r.created_at,
+    };
+  });
+
+  const topTvStations = Object.values(tvStationStats)
+    .map((s) => ({ name: s.name, plays: s.plays, playsToday: s.playsToday, uniqueViewers: s.visitors.size }))
+    .sort((a, b) => b.plays - a.plays)
+    .slice(0, 15);
+
+  const topRadioStations = Object.values(radioStationStats)
+    .map((s) => ({ name: s.name, plays: s.plays, playsToday: s.playsToday, uniqueListeners: s.visitors.size }))
+    .sort((a, b) => b.plays - a.plays)
+    .slice(0, 15);
+
+  const topSuggestedMovies = Object.values(suggestionMovieStats)
+    .sort((a, b) => b.clicks - a.clicks)
+    .slice(0, 10);
+
+  const devices = Object.entries(deviceStats)
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    live: {
+      totalNow: liveListeners.length,
+      watchingTvNow: liveTvList.length,
+      listeningRadioNow: liveRadioList.length,
+      stationBreakdown: liveStationBreakdown,
+      activeSessions: liveListeners.slice(0, 30),
+    },
+    kpis: {
+      visitsToday,
+      visitsYesterday,
+      visitsWeek,
+      visitsMonth,
+      allTimeTotal: allTimeCount || allRows.length,
+      uniqueToday: todayUniqueVisitors.size,
+      uniqueYesterday: yesterdayUniqueVisitors.size,
+      uniqueWeek: weekUniqueVisitors.size,
+      uniqueMonth: monthUniqueVisitors.size,
+      uniqueAllTime: allUniqueVisitors.size,
+      tvPlaysToday,
+      radioPlaysToday,
+      tvPlaysAll,
+      radioPlaysAll,
+      suggestionClicksToday,
+      suggestionClicksAll,
+    },
+    topTvStations,
+    topRadioStations,
+    topSuggestedMovies,
+    devices,
+    recentActivity,
+  };
+}

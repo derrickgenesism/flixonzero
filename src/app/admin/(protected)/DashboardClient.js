@@ -316,6 +316,37 @@ export default function DashboardClient({ stats, transactions, recentSignups, to
         />
       </div>
 
+      {stats.tvRadioSummary && (
+        <div style={{
+          background: 'linear-gradient(135deg, rgba(229,9,20,0.12), rgba(20,20,24,0.9))',
+          border: '1px solid rgba(229,9,20,0.3)',
+          borderRadius: '14px',
+          padding: '16px 20px',
+          marginBottom: '24px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '14px'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+            <strong style={{ color: '#fff', fontSize: '14px' }}>📺 Live TV &amp; Radio Today:</strong>
+            <span style={{ fontSize: '13px', color: '#4ade80' }}>
+              Watching TV Now: <strong>{stats.tvRadioSummary.watchingTvNow}</strong>
+            </span>
+            <span style={{ fontSize: '13px', color: '#38bdf8' }}>
+              Listening Radio Now: <strong>{stats.tvRadioSummary.listeningRadioNow}</strong>
+            </span>
+            <span style={{ fontSize: '13px', color: 'var(--text2)' }}>
+              Today: <strong>{stats.tvRadioSummary.visitsToday}</strong> visits ({stats.tvRadioSummary.uniqueToday} unique) · Top: <strong>{stats.tvRadioSummary.topStation}</strong>
+            </span>
+          </div>
+          <Link href="/admin/tv-analytics" className="gms-btn gms-btn--primary" style={{ padding: '7px 14px', fontSize: '12px' }}>
+            Full TV &amp; Radio Report →
+          </Link>
+        </div>
+      )}
+
       {liveActiveUsers && liveActiveUsers.length > 0 && (
         <div style={{ background: 'var(--bg2)', borderRadius: '14px', border: '1px solid var(--border)', overflowX: 'auto', marginBottom: '28px' }}>
           <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(0,0,0,0.2)' }}>
