@@ -416,168 +416,88 @@ export default function WarmerClient({ dbMovies = [], initialProvider = 'b2' }) 
   };
 
   // ───────────────────────────────────────────────────────────────────────────
-  // TAB 4: BATCH URL UPLOADER (DIRECT STREAMING)
+  // TAB 4: BATCH URL UPLOADER (FIRE-AND-FORGET VPS DIRECT STREAMING)
   // ───────────────────────────────────────────────────────────────────────────
   const [linksText, setLinksText] = useState('');
   const [uploadQueue, setUploadQueue] = useState([]);
-  const [isBatchUploading, setIsBatchUploading] = useState(false);
 
-  // Background audio keepalive for batch upload
-  useEffect(() => {
-    let audioCtx;
-    let oscillator;
-    if (isBatchUploading) {
-      try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        audioCtx = new AudioContext();
-        oscillator = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        gain.gain.value = 0;
-        oscillator.connect(gain);
-        gain.connect(audioCtx.destination);
-        oscillator.start();
-      } catch (_) {}
-    }
-    return () => {
-      try { oscillator?.stop(); } catch (_) {}
-      try { audioCtx?.close(); } catch (_) {}
-    };
-  }, [isBatchUploading]);
-
-  const processSingleStreamUpload = async (item) => {
-    setUploadQueue(prev => prev.map(u => u.id === item.id ? { ...u, status: 'uploading', message: 'Connecting...' } : u));
-
+  const fetchBatchVpsJobs = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/storage/batch-upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          videoUrl: item.url,
-          fileName: item.name || undefined,
-          provider,
-        }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || `HTTP ${res.status}`);
+      const res = await fetch('/api/upload-direct?origin=batch', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.jobs)) {
+        setUploadQueue(data.jobs);
       }
+    } catch (_) {}
+  }, []);
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder('utf-8');
-      let done = false;
-      let partialLine = '';
-      let lastLoaded = 0;
-      let lastTime = Date.now();
-      let smoothedSpeed = 0;
-
-      while (!done) {
-        const { value, done: readerDone } = await reader.read();
-        done = readerDone;
-        if (value) {
-          partialLine += decoder.decode(value, { stream: true });
-          const lines = partialLine.split('\n');
-          partialLine = lines.pop();
-
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            let data;
-            try { data = JSON.parse(line); } catch (_) { continue; }
-
-            if (data.type === 'progress') {
-              const now = Date.now();
-              const elapsedSec = (now - lastTime) / 1000;
-              let speed = '';
-              let eta = '';
-              let pct = 0;
-
-              if (elapsedSec > 0.5 && data.loaded) {
-                const bytesSec = Math.max(0, (data.loaded - lastLoaded) / elapsedSec);
-                smoothedSpeed = smoothedSpeed === 0 ? bytesSec : (smoothedSpeed * 0.7 + bytesSec * 0.3);
-                speed = `${(smoothedSpeed / (1024 * 1024)).toFixed(2)} MB/s`;
-                lastLoaded = data.loaded;
-                lastTime = now;
-
-                if (data.total && smoothedSpeed > 0) {
-                  const remainingSec = (data.total - data.loaded) / smoothedSpeed;
-                  eta = remainingSec > 60
-                    ? `${Math.floor(remainingSec / 60)}m ${Math.floor(remainingSec % 60)}s left`
-                    : `${Math.floor(remainingSec)}s left`;
-                }
-              }
-
-              if (data.total && data.loaded) {
-                pct = Math.min(99, Math.floor((data.loaded / data.total) * 100));
-              }
-
-              setUploadQueue(prev => prev.map(u => u.id === item.id ? {
-                ...u,
-                percent: pct || u.percent,
-                speedLabel: speed || u.speedLabel,
-                etaLabel: eta || u.etaLabel,
-                message: pct >= 95 ? 'Finalizing in bucket...' : 'Streaming...',
-              } : u));
-            } else if (data.type === 'error') {
-              throw new Error(data.error);
-            } else if (data.type === 'done') {
-              setUploadQueue(prev => prev.map(u => u.id === item.id ? {
-                ...u,
-                status: 'done',
-                percent: 100,
-                message: `✅ Saved as: ${data.fileName}`,
-              } : u));
-            }
-          }
-        }
-      }
-    } catch (err) {
-      setUploadQueue(prev => prev.map(u => u.id === item.id ? {
-        ...u,
-        status: 'error',
-        message: `❌ ${err.message}`,
-      } : u));
-    }
-  };
-
-
-
-  // Reactive Batch Upload Processor (up to 3 parallel streams)
   useEffect(() => {
-    if (isBatchUploading) {
-      const uploadingCount = uploadQueue.filter(u => u.status === 'uploading').length;
-      if (uploadingCount < 3) {
-        const nextPending = uploadQueue.find(u => u.status === 'pending');
-        if (nextPending) {
-          processSingleStreamUpload(nextPending);
-        } else if (uploadingCount === 0) {
-          setIsBatchUploading(false);
-        }
-      }
+    if (activeTab === 'batch_uploader') {
+      fetchBatchVpsJobs();
     }
-  }, [uploadQueue, isBatchUploading]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeTab, fetchBatchVpsJobs]);
 
-  const handleStartBatchUpload = (e) => {
+  const isBatchUploading = uploadQueue.some(
+    (u) => u.status === 'streaming' || u.status === 'queued'
+  );
+
+  useEffect(() => {
+    if (activeTab !== 'batch_uploader') return;
+    const interval = setInterval(fetchBatchVpsJobs, isBatchUploading ? 1500 : 6000);
+    return () => clearInterval(interval);
+  }, [activeTab, isBatchUploading, fetchBatchVpsJobs]);
+
+  const handleStartBatchUpload = async (e) => {
     e.preventDefault();
     if (!linksText.trim()) return;
 
     const lines = linksText.trim().split('\n').filter(l => l.trim().length > 0);
-    const newItems = lines.map((line, idx) => {
+    const items = lines.map((line) => {
       const parts = line.split('|').map(s => s.trim());
       return {
-        id: `up-${Date.now()}-${idx}`,
-        url: parts[0],
-        name: parts[1] || '',
-        status: 'pending',
-        message: 'Pending in queue...',
-        percent: 0,
-        speedLabel: '',
-        etaLabel: '',
+        videoUrl: parts[0],
+        fileName: parts[1] || '',
       };
-    });
+    }).filter(i => i.videoUrl);
 
-    setUploadQueue(prev => [...prev, ...newItems]);
+    if (items.length === 0) return;
+
     setLinksText('');
-    setIsBatchUploading(true);
+    try {
+      const res = await fetch('/api/admin/storage/batch-upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items, provider }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to queue batch VPS stream');
+      await fetchBatchVpsJobs();
+    } catch (err) {
+      alert(`Error queueing batch VPS stream: ${err.message}`);
+    }
+  };
+
+  const handleCancelBatchJob = async (jobId) => {
+    try {
+      await fetch('/api/upload-direct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel', jobId }),
+      });
+      fetchBatchVpsJobs();
+    } catch (_) {}
+  };
+
+  const handleClearBatchFinished = async () => {
+    try {
+      await fetch('/api/upload-direct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clear', origin: 'batch' }),
+      });
+      fetchBatchVpsJobs();
+    } catch (_) {}
   };
 
 
@@ -1307,60 +1227,87 @@ export default function WarmerClient({ dbMovies = [], initialProvider = 'b2' }) 
               alignItems: 'center',
             }}>
               <span style={{ fontSize: '14px', fontWeight: '600', color: '#fff' }}>
-                Upload Queue ({uploadQueue.length} items)
+                VPS Stream Queue ({uploadQueue.length} items)
               </span>
-              <span style={{ fontSize: '12px', color: isBatchUploading ? '#ff9800' : '#46b450' }}>
-                {isBatchUploading ? '⚡ Streaming active' : 'Idle'}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <span style={{ fontSize: '12px', color: isBatchUploading ? '#ff9800' : '#46b450' }}>
+                  {isBatchUploading ? '⚡ VPS Streaming active' : 'Idle'}
+                </span>
+                {uploadQueue.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearBatchFinished}
+                    style={{ background: 'none', border: 'none', color: 'var(--text3)', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline' }}
+                  >
+                    Clear Finished
+                  </button>
+                )}
+              </div>
             </div>
 
             {uploadQueue.length === 0 ? (
               <div style={{ background: 'var(--bg2)', padding: '50px', textAlign: 'center', borderRadius: '8px', color: 'var(--text3)' }}>
-                No batch uploads queued. Paste links on the left to start.
+                No batch uploads queued. Paste links on the left to start streaming inside the VPS.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {uploadQueue.map(item => (
-                  <div
-                    key={item.id}
-                    style={{
-                      background: 'var(--bg2)',
-                      padding: '14px 18px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(255,255,255,0.08)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                      <span style={{ fontSize: '13px', fontWeight: '600', color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '350px' }}>
-                        {item.name || item.url}
-                      </span>
-                      <div style={{ display: 'flex', gap: '10px', fontSize: '12px' }}>
-                        {item.speedLabel && <span style={{ color: '#818cf8', fontWeight: '600' }}>{item.speedLabel}</span>}
-                        {item.etaLabel && <span style={{ color: 'var(--text3)' }}>{item.etaLabel}</span>}
-                        <span style={{
-                          fontWeight: '700',
-                          color: item.status === 'done' ? '#46b450' : item.status === 'error' ? '#e50914' : '#ff9800',
-                        }}>
-                          {item.percent}%
+                {uploadQueue.map(item => {
+                  const pct = item.progress || 0;
+                  const isDone = item.status === 'completed';
+                  const isError = item.status === 'error';
+                  const isActive = item.status === 'streaming' || item.status === 'queued';
+
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        background: 'var(--bg2)',
+                        padding: '14px 18px',
+                        borderRadius: '8px',
+                        border: '1px solid rgba(255,255,255,0.08)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '10px' }}>
+                        <span style={{ fontSize: '13px', fontWeight: '600', color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '350px' }}>
+                          {item.filename || item.source}
                         </span>
+                        <div style={{ display: 'flex', gap: '10px', fontSize: '12px', alignItems: 'center' }}>
+                          {item.speedText && <span style={{ color: '#818cf8', fontWeight: '600' }}>{item.speedText}</span>}
+                          {item.etaText && <span style={{ color: 'var(--text3)' }}>{item.etaText}</span>}
+                          <span style={{
+                            fontWeight: '700',
+                            color: isDone ? '#46b450' : isError ? '#e50914' : '#ff9800',
+                          }}>
+                            {pct}%
+                          </span>
+                          {isActive && (
+                            <button
+                              type="button"
+                              onClick={() => handleCancelBatchJob(item.id)}
+                              style={{ background: 'rgba(229,9,20,0.15)', border: '1px solid #e50914', color: '#ff6b6b', fontSize: '11px', padding: '2px 8px', borderRadius: '4px', cursor: 'pointer' }}
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div style={{ height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden', marginBottom: '6px' }}>
+                        <div style={{
+                          width: `${pct}%`,
+                          height: '100%',
+                          background: isDone ? '#46b450' : isError ? '#e50914' : 'linear-gradient(90deg, #6366f1, #818cf8)',
+                          transition: 'width 0.3s ease',
+                        }} />
+                      </div>
+
+                      <div style={{ fontSize: '11px', color: isError ? '#ff6b6b' : 'var(--text3)' }}>
+                        {item.error ? `❌ ${item.error}` : item.statusMsg}
                       </div>
                     </div>
-
-                    {/* Progress Bar */}
-                    <div style={{ height: '6px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden', marginBottom: '6px' }}>
-                      <div style={{
-                        width: `${item.percent}%`,
-                        height: '100%',
-                        background: item.status === 'done' ? '#46b450' : item.status === 'error' ? '#e50914' : 'linear-gradient(90deg, #6366f1, #818cf8)',
-                        transition: 'width 0.3s ease',
-                      }} />
-                    </div>
-
-                    <div style={{ fontSize: '11px', color: 'var(--text3)' }}>
-                      {item.message}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

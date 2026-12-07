@@ -142,16 +142,77 @@ export default async function AccountPage() {
         )}
 
         {/* Quick Navigation Links */}
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '28px' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '20px' }}>
           {[
+            { href: '/account/tv', label: '📺 Watch TV', highlight: true },
             { href: '/my-list', label: '❤️ My List' },
             { href: '/account/referrals', label: '💰 Partner Dashboard' },
             { href: '/checkout', label: '💳 View VIP Plans' },
           ].map(l => (
-            <Link key={l.href} href={l.href} className="gms-btn gms-btn--ghost" style={{ padding: '9px 16px', fontSize: '13px', whiteSpace: 'nowrap' }}>
+            <Link
+              key={l.href}
+              href={l.href}
+              className={`gms-btn ${l.highlight ? 'gms-btn--primary' : 'gms-btn--ghost'}`}
+              style={{ padding: '9px 16px', fontSize: '13px', whiteSpace: 'nowrap' }}
+            >
               {l.label}
             </Link>
           ))}
+        </div>
+
+        {/* Watch Television Featured Card (Logged-in Profile Only) */}
+        <div
+          style={{
+            background: 'linear-gradient(135deg, rgba(229,9,20,0.16) 0%, rgba(20,20,22,0.95) 60%, rgba(20,20,22,1) 100%)',
+            borderRadius: '16px',
+            padding: '22px 26px',
+            marginBottom: '24px',
+            border: '1px solid rgba(229,9,20,0.35)',
+            boxSizing: 'border-box',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '16px',
+          }}
+        >
+          <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  background: '#e50914',
+                  color: '#fff',
+                  fontSize: '10px',
+                  fontWeight: '800',
+                  letterSpacing: '0.7px',
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                }}
+              >
+                ● LIVE UGANDA
+              </span>
+              <span style={{ fontSize: '12px', fontWeight: '700', color: '#fca5a5' }}>
+                FREE IN APP
+              </span>
+            </div>
+            <h2 style={{ margin: '0 0 6px', fontSize: '20px', fontWeight: '900', color: '#fff' }}>
+              📺 Watch Television
+            </h2>
+            <p style={{ margin: 0, color: 'var(--text2)', fontSize: '13.5px', lineHeight: '1.5' }}>
+              Stream Ugandan TV stations live — Bukedde TV 1 &amp; 2, NBS TV, Spark TV, TV West, UBC TV, Wan Luo TV &amp; more.
+            </p>
+          </div>
+
+          <Link
+            href="/account/tv"
+            className="gms-btn gms-btn--primary"
+            style={{ padding: '12px 22px', fontSize: '14px', fontWeight: '800', whiteSpace: 'nowrap' }}
+          >
+            📺 Watch TV Now →
+          </Link>
         </div>
 
         {/* Subscription Status Card */}

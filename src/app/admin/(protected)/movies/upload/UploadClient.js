@@ -72,8 +72,44 @@ export default function UploadClient({ tmdbApiKey = '' }) {
   const [isNewArrival, setIsNewArrival] = useState(false);
   const [selectedVjs, setSelectedVjs] = useState([]);
 
-  // Active Multi-Job Queue
-  const [jobs, setJobs] = useState([]);
+  // Active Multi-Job Queue (local file uploads + VPS background stream jobs)
+  const [localJobs, setLocalJobs] = useState([]);
+  const [vpsJobs, setVpsJobs] = useState([]);
+  const [isLocalDev, setIsLocalDev] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const h = window.location.hostname;
+      setIsLocalDev(h === 'localhost' || h === '127.0.0.1');
+    }
+  }, []);
+
+  const fetchVpsJobs = async () => {
+    try {
+      const res = await fetch('/api/upload-direct?origin=upload', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.jobs)) {
+        setVpsJobs(data.jobs);
+      }
+    } catch (_) {}
+  };
+
+  useEffect(() => {
+    fetchVpsJobs();
+  }, []);
+
+  useEffect(() => {
+    const hasActive = vpsJobs.some(
+      (j) => j.status === 'streaming' || j.status === 'queued' || j.publishing
+    );
+    const interval = setInterval(fetchVpsJobs, hasActive ? 1500 : 6000);
+    return () => clearInterval(interval);
+  }, [vpsJobs]);
+
+  const jobs = [...localJobs, ...vpsJobs].sort(
+    (a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)
+  );
 
   // Auto-detect title and VJ from URL or file input
   useEffect(() => {
@@ -148,11 +184,11 @@ export default function UploadClient({ tmdbApiKey = '' }) {
     }
   }
 
-  // Publish a completed video with TMDB data
+  // Publish a completed local file upload with TMDB data
   async function publishMovieToCatalog(jobId, tmdbData, publicVideoUrl, vjs = []) {
     if (!tmdbData || !publicVideoUrl) return;
 
-    setJobs(prev => prev.map(j => j.id === jobId ? { ...j, publishing: true } : j));
+    setLocalJobs(prev => prev.map(j => j.id === jobId ? { ...j, publishing: true } : j));
 
     try {
       const nonVjCategories = (tmdbData.categories || ['Action', 'Drama']).filter(c => !c || !c.toLowerCase().startsWith('vj '));
@@ -183,14 +219,14 @@ export default function UploadClient({ tmdbApiKey = '' }) {
 
       const res = await insertMovie(moviePayload);
       if (res?.success) {
-        setJobs(prev => prev.map(j => j.id === jobId ? {
+        setLocalJobs(prev => prev.map(j => j.id === jobId ? {
           ...j,
           publishing: false,
           published: true,
           publishedMovieId: res.movie?.id
         } : j));
       } else {
-        setJobs(prev => prev.map(j => j.id === jobId ? {
+        setLocalJobs(prev => prev.map(j => j.id === jobId ? {
           ...j,
           publishing: false,
           publishError: res?.error || 'Failed to publish movie'
@@ -198,7 +234,7 @@ export default function UploadClient({ tmdbApiKey = '' }) {
       }
     } catch (err) {
       console.error('Publish Error:', err);
-      setJobs(prev => prev.map(j => j.id === jobId ? {
+      setLocalJobs(prev => prev.map(j => j.id === jobId ? {
         ...j,
         publishing: false,
         publishError: err.message
@@ -226,31 +262,6 @@ export default function UploadClient({ tmdbApiKey = '' }) {
     try { cleanFilename = decodeURIComponent(rawName); } catch (_) {}
     cleanFilename = cleanFilename.replace(/\s+/g, '-');
 
-    const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-
-    const newJob = {
-      id: jobId,
-      type: uploadMode,
-      source: uploadMode === 'url' ? currentUrl : currentFile.name,
-      filename: cleanFilename,
-      provider: currentTargetProvider,
-      progress: 0,
-      status: 'streaming', // 'streaming', 'completed', 'error', 'cancelled'
-      statusMsg: uploadMode === 'url' ? 'Connecting to source URL...' : 'Requesting upload signature...',
-      error: null,
-      publicUrl: null,
-      tmdb: currentTmdb,
-      vjs: currentVjs,
-      autoPublish: currentAutoPublish,
-      published: false,
-      publishing: false,
-      publishError: null,
-      publishedMovieId: null,
-      abortController: null,
-    };
-
-    setJobs(prev => [newJob, ...prev]);
-
     // Reset inputs immediately so admin can paste the next movie!
     setVideoUrl('');
     setFile(null);
@@ -262,64 +273,76 @@ export default function UploadClient({ tmdbApiKey = '' }) {
     const fileEl = document.getElementById('flx-queue-file-input');
     if (fileEl) fileEl.value = '';
 
-    // Start background stream
     if (uploadMode === 'url') {
-      startUrlStream(jobId, currentUrl, cleanFilename, currentTargetProvider, currentTmdb, currentAutoPublish, currentVjs);
-    } else {
-      startFileUpload(jobId, currentFile, cleanFilename, currentTargetProvider, currentTmdb, currentAutoPublish, currentVjs);
+      startUrlStream(currentUrl, cleanFilename, currentTargetProvider, currentTmdb, currentAutoPublish, currentVjs);
+      return;
     }
+
+    const jobId = `file_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const newJob = {
+      id: jobId,
+      type: 'file',
+      source: currentFile.name,
+      filename: cleanFilename,
+      provider: currentTargetProvider,
+      progress: 0,
+      status: 'streaming',
+      statusMsg: 'Requesting upload signature...',
+      error: null,
+      publicUrl: null,
+      tmdb: currentTmdb,
+      vjs: currentVjs,
+      autoPublish: currentAutoPublish,
+      published: false,
+      publishing: false,
+      publishError: null,
+      publishedMovieId: null,
+      abortController: null,
+      createdAtMs: Date.now(),
+    };
+
+    setLocalJobs(prev => [newJob, ...prev]);
+    startFileUpload(jobId, currentFile, cleanFilename, currentTargetProvider, currentTmdb, currentAutoPublish, currentVjs);
   }
 
-  // URL Stream Worker
-  function startUrlStream(jobId, url, key, targetProvider, tmdbData, shouldAutoPublish, vjs = []) {
-    const sse = new EventSource(`/api/upload-direct?url=${encodeURIComponent(url)}&key=${encodeURIComponent(key)}&provider=${targetProvider}`);
-
-    setJobs(prev => prev.map(j => j.id === jobId ? { ...j, abortController: sse } : j));
-
-    sse.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data);
-        if (payload.type === 'progress') {
-          setJobs(prev => prev.map(j => j.id === jobId ? { ...j, progress: payload.data } : j));
-        } else if (payload.type === 'status') {
-          setJobs(prev => prev.map(j => j.id === jobId ? { ...j, statusMsg: payload.data } : j));
-        } else if (payload.type === 'complete') {
-          sse.close();
-          const finalUrl = payload.data.url;
-          setJobs(prev => prev.map(j => j.id === jobId ? {
-            ...j,
-            status: 'completed',
-            progress: 100,
-            statusMsg: `Streamed successfully to ${targetProvider.toUpperCase()}!`,
-            publicUrl: finalUrl
-          } : j));
-
-          if (shouldAutoPublish && tmdbData) {
-            publishMovieToCatalog(jobId, tmdbData, finalUrl, vjs);
-          }
-        } else if (payload.type === 'error') {
-          sse.close();
-          setJobs(prev => prev.map(j => j.id === jobId ? {
-            ...j,
-            status: 'error',
-            error: payload.data,
-            statusMsg: 'Streaming failed'
-          } : j));
-        }
-      } catch (err) {
-        console.warn('SSE Parse warning:', err);
+  // Fire-and-forget VPS Background URL Streamer (uses zero browser internet)
+  async function startUrlStream(url, key, targetProvider, tmdbData, shouldAutoPublish, vjs = []) {
+    try {
+      const res = await fetch('/api/upload-direct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url,
+          key,
+          provider: targetProvider,
+          tmdb: tmdbData,
+          vjs,
+          autoPublish: shouldAutoPublish,
+          origin: 'upload',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to start VPS stream');
+      if (data.job) {
+        setVpsJobs(prev => [data.job, ...prev.filter(j => j.id !== data.job.id)]);
       }
-    };
-
-    sse.onerror = () => {
-      sse.close();
-      setJobs(prev => prev.map(j => j.id === jobId && j.status === 'streaming' ? {
-        ...j,
+      fetchVpsJobs();
+    } catch (err) {
+      setLocalJobs(prev => [{
+        id: `err_${Date.now()}`,
+        type: 'url',
+        source: url,
+        filename: key,
+        provider: targetProvider,
+        progress: 0,
         status: 'error',
-        error: 'Connection dropped while streaming link.',
-        statusMsg: 'Stream interrupted'
-      } : j));
-    };
+        statusMsg: 'Failed to queue on VPS',
+        error: err.message,
+        tmdb: tmdbData,
+        vjs,
+        createdAtMs: Date.now(),
+      }, ...prev]);
+    }
   }
 
   // File Upload Worker
@@ -336,7 +359,7 @@ export default function UploadClient({ tmdbApiKey = '' }) {
       const { url, key: generatedKey } = data;
       const xhr = new XMLHttpRequest();
 
-      setJobs(prev => prev.map(j => j.id === jobId ? { ...j, abortController: xhr } : j));
+      setLocalJobs(prev => prev.map(j => j.id === jobId ? { ...j, abortController: xhr } : j));
 
       await new Promise((resolve, reject) => {
         xhr.open('PUT', url, true);
@@ -345,7 +368,7 @@ export default function UploadClient({ tmdbApiKey = '' }) {
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable) {
             const percent = Math.min(99, Math.round((e.loaded / e.total) * 100));
-            setJobs(prev => prev.map(j => j.id === jobId ? {
+            setLocalJobs(prev => prev.map(j => j.id === jobId ? {
               ...j,
               progress: percent,
               statusMsg: `Uploading ${percent}% (${(e.loaded / (1024 * 1024)).toFixed(1)} MB / ${(e.total / (1024 * 1024)).toFixed(1)} MB)...`
@@ -364,7 +387,7 @@ export default function UploadClient({ tmdbApiKey = '' }) {
       });
 
       const finalUrl = `https://cdn.flixon.net/${encodeURIComponent(generatedKey)}`;
-      setJobs(prev => prev.map(j => j.id === jobId ? {
+      setLocalJobs(prev => prev.map(j => j.id === jobId ? {
         ...j,
         status: 'completed',
         progress: 100,
@@ -373,10 +396,10 @@ export default function UploadClient({ tmdbApiKey = '' }) {
       } : j));
 
       if (shouldAutoPublish && tmdbData) {
-            publishMovieToCatalog(jobId, tmdbData, finalUrl, vjs);
-          }
+        publishMovieToCatalog(jobId, tmdbData, finalUrl, vjs);
+      }
     } catch (err) {
-      setJobs(prev => prev.map(j => j.id === jobId ? {
+      setLocalJobs(prev => prev.map(j => j.id === jobId ? {
         ...j,
         status: 'error',
         error: err.message,
@@ -386,22 +409,67 @@ export default function UploadClient({ tmdbApiKey = '' }) {
   }
 
   // Cancel in-flight job
-  function handleCancelJob(jobId) {
-    setJobs(prev => prev.map(j => {
-      if (j.id === jobId) {
-        if (j.abortController) {
-          if (typeof j.abortController.close === 'function') j.abortController.close();
-          if (typeof j.abortController.abort === 'function') j.abortController.abort();
+  async function handleCancelJob(job) {
+    if (job.type === 'file') {
+      setLocalJobs(prev => prev.map(j => {
+        if (j.id === job.id) {
+          if (j.abortController && typeof j.abortController.abort === 'function') {
+            j.abortController.abort();
+          }
+          return { ...j, status: 'cancelled', statusMsg: 'Cancelled by admin' };
         }
-        return { ...j, status: 'cancelled', statusMsg: 'Cancelled by admin' };
-      }
-      return j;
-    }));
+        return j;
+      }));
+      return;
+    }
+
+    try {
+      await fetch('/api/upload-direct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel', jobId: job.id }),
+      });
+      fetchVpsJobs();
+    } catch (_) {}
   }
 
   // Remove job from list
-  function handleRemoveJob(jobId) {
-    setJobs(prev => prev.filter(j => j.id !== jobId));
+  async function handleRemoveJob(job) {
+    if (job.id.startsWith('file_') || job.id.startsWith('err_')) {
+      setLocalJobs(prev => prev.filter(j => j.id !== job.id));
+      return;
+    }
+    setVpsJobs(prev => prev.filter(j => j.id !== job.id));
+    try {
+      await fetch('/api/upload-direct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'remove', jobId: job.id }),
+      });
+    } catch (_) {}
+  }
+
+  async function handleRetryJob(job) {
+    try {
+      await fetch('/api/upload-direct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'retry', jobId: job.id }),
+      });
+      fetchVpsJobs();
+    } catch (_) {}
+  }
+
+  async function handleClearFinished() {
+    setLocalJobs(prev => prev.filter(j => j.status === 'streaming'));
+    setVpsJobs(prev => prev.filter(j => j.status === 'streaming' || j.status === 'queued'));
+    try {
+      await fetch('/api/upload-direct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clear', origin: 'upload' }),
+      });
+    } catch (_) {}
   }
 
   return (
@@ -414,10 +482,12 @@ export default function UploadClient({ tmdbApiKey = '' }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
           <div>
             <h2 style={{ margin: '0 0 4px', color: '#fff', fontSize: '20px', fontWeight: '800' }}>
-              ⚡ High-Speed Direct Stream &amp; Instant TMDB Publisher
+              ⚡ VPS Direct Streamer &amp; Instant TMDB Publisher
             </h2>
             <p style={{ margin: 0, color: 'var(--text3)', fontSize: '13px' }}>
-              Stream movies directly from any URL into your cloud storage and publish them live to FlixOn in a single step.
+              {uploadMode === 'url'
+                ? 'Runs 100% inside the VPS datacenter straight into Backblaze B2 / R2 — uses ZERO of your internet! Close or refresh anytime.'
+                : 'Upload a local video file from your device directly into your cloud bucket.'}
             </p>
           </div>
 
@@ -436,7 +506,7 @@ export default function UploadClient({ tmdbApiKey = '' }) {
                 fontWeight: '700'
               }}
             >
-              🔗 Direct URL Stream
+              🔗 Direct URL Stream (VPS)
             </button>
             <button
               type="button"
@@ -456,6 +526,20 @@ export default function UploadClient({ tmdbApiKey = '' }) {
             </button>
           </div>
         </div>
+
+        {/* VPS Zero-Bandwidth Banner or Local Dev Warning */}
+        {uploadMode === 'url' && (
+          isLocalDev ? (
+            <div style={{ background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', borderRadius: '10px', padding: '10px 14px', marginBottom: '16px', fontSize: '12.5px', color: '#fbbf24' }}>
+              ⚠️ <strong>Localhost Detected:</strong> You are currently on <code>localhost</code>, which uses your computer&apos;s internet. Use <a href="https://flixon.net/admin/movies/upload" style={{ color: '#fff', textDecoration: 'underline', fontWeight: '700' }}>https://flixon.net/admin/movies/upload</a> to stream inside the VPS with zero local data!
+            </div>
+          ) : (
+            <div style={{ background: 'rgba(34, 197, 94, 0.08)', border: '1px solid rgba(34, 197, 94, 0.25)', borderRadius: '10px', padding: '10px 14px', marginBottom: '16px', fontSize: '12.5px', color: '#4ade80', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span>🚀</span>
+              <span><strong>VPS-to-Storage Direct Pipe Active:</strong> Links stream inside the VPS server directly to Backblaze B2 / R2. Your slow internet is NOT used — you can close this tab anytime.</span>
+            </div>
+          )
+        )}
 
         {/* Cloud Provider Destination */}
         <div style={{ background: 'rgba(255,255,255,0.03)', padding: '12px 16px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.06)', marginBottom: '18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
@@ -708,7 +792,7 @@ export default function UploadClient({ tmdbApiKey = '' }) {
             </h3>
             <button
               type="button"
-              onClick={() => setJobs(prev => prev.filter(j => j.status === 'streaming'))}
+              onClick={handleClearFinished}
               style={{ background: 'none', border: 'none', color: 'var(--text3)', fontSize: '12px', cursor: 'pointer', textDecoration: 'underline' }}
             >
               Clear Finished
@@ -720,6 +804,7 @@ export default function UploadClient({ tmdbApiKey = '' }) {
               const isDone = job.status === 'completed';
               const isError = job.status === 'error';
               const isCancelled = job.status === 'cancelled';
+              const isActive = job.status === 'streaming' || job.status === 'queued';
 
               return (
                 <div
@@ -766,19 +851,28 @@ export default function UploadClient({ tmdbApiKey = '' }) {
                     </div>
 
                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      {job.status === 'streaming' && (
+                      {isActive && (
                         <button
                           type="button"
-                          onClick={() => handleCancelJob(job.id)}
+                          onClick={() => handleCancelJob(job)}
                           style={{ background: 'rgba(239,68,68,0.15)', color: '#ff6b6b', border: '1px solid rgba(239,68,68,0.3)', padding: '5px 10px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}
                         >
                           Cancel
                         </button>
                       )}
+                      {(isError || isCancelled) && job.type === 'url' && (
+                        <button
+                          type="button"
+                          onClick={() => handleRetryJob(job)}
+                          style={{ background: 'rgba(56,189,248,0.15)', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.3)', padding: '5px 10px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer' }}
+                        >
+                          Retry
+                        </button>
+                      )}
                       {(isDone || isError || isCancelled) && (
                         <button
                           type="button"
-                          onClick={() => handleRemoveJob(job.id)}
+                          onClick={() => handleRemoveJob(job)}
                           style={{ background: 'none', border: 'none', color: 'var(--text3)', fontSize: '16px', cursor: 'pointer' }}
                           title="Remove"
                         >
@@ -789,14 +883,18 @@ export default function UploadClient({ tmdbApiKey = '' }) {
                   </div>
 
                   {/* Progress Bar */}
-                  {job.status === 'streaming' && (
+                  {isActive && (
                     <div style={{ marginTop: '10px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--text3)', marginBottom: '4px' }}>
-                        <span>High-Speed Direct Stream</span>
-                        <strong>{job.progress}%</strong>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--text3)', marginBottom: '4px', gap: '8px', flexWrap: 'wrap' }}>
+                        <span>
+                          {job.status === 'queued'
+                            ? '⏳ Waiting in VPS Stream Queue...'
+                            : `⚡ Streaming Inside VPS${job.speedText ? ` • ${job.speedText}` : ''}${job.etaText ? ` • ${job.etaText}` : ''}`}
+                        </span>
+                        <strong>{job.totalBytes > 0 ? `${job.progress}%` : (job.loadedBytes > 0 ? `${(job.loadedBytes / (1024 * 1024)).toFixed(1)} MB` : `${job.progress}%`)}</strong>
                       </div>
                       <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '4px', overflow: 'hidden' }}>
-                        <div style={{ width: `${job.progress}%`, height: '100%', background: 'linear-gradient(90deg, #6366f1, #818cf8)', transition: 'width 0.3s' }} />
+                        <div style={{ width: `${job.totalBytes > 0 ? job.progress : (job.status === 'streaming' ? 100 : 0)}%`, opacity: job.totalBytes > 0 ? 1 : 0.6, height: '100%', background: 'linear-gradient(90deg, #6366f1, #22c55e)', transition: 'width 0.3s' }} />
                       </div>
                     </div>
                   )}

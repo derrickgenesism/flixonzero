@@ -1,147 +1,73 @@
+import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
-import { getStorageClient, getStoragePublicUrl } from '@/utils/storage';
-import { Upload } from '@aws-sdk/lib-storage';
+import { queueVpsStreamJob } from '@/lib/vpsDirectStreamer';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 300; // Allow 5 minutes on server for streaming
 
+/**
+ * POST /api/admin/storage/batch-upload
+ * Queues one or many video URLs for fire-and-forget VPS direct streaming.
+ * Returns immediately so slow/unstable local internet never interrupts the stream.
+ */
 export async function POST(request) {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   if (!user) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const { data: profile } = await supabase
+    .from('user_profiles')
+    .select('role')
+    .eq('email', user.email)
+    .single();
+
+  if (profile?.role !== 'administrator' && profile?.role !== 'editor') {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
   let body;
   try {
     body = await request.json();
   } catch {
-    return new Response(JSON.stringify({ error: 'Invalid JSON body' }), { status: 400 });
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const { videoUrl, fileName, provider = 'b2' } = body;
-  if (!videoUrl) {
-    return new Response(JSON.stringify({ error: 'Missing videoUrl' }), { status: 400 });
-  }
-
-  let storage;
   try {
-    storage = await getStorageClient(provider);
-  } catch (err) {
-    return new Response(JSON.stringify({ error: err.message }), { status: 500 });
-  }
+    const provider = body.provider || 'b2';
 
-  const encoder = new TextEncoder();
-
-  const stream = new ReadableStream({
-    async start(controller) {
-      const sendEvent = (data) => {
-        try {
-          controller.enqueue(encoder.encode(JSON.stringify(data) + '\n'));
-        } catch (_) {}
-      };
-
-      const urlToFetch = videoUrl.startsWith('http') ? videoUrl : `https://${videoUrl}`;
-
-      try {
-        const fetchResponse = await fetch(urlToFetch, {
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': '*/*',
-            'Referer': 'https://google.com/',
-          },
+    if (Array.isArray(body.items) && body.items.length > 0) {
+      const jobs = [];
+      for (const item of body.items) {
+        if (!item?.videoUrl?.trim()) continue;
+        const job = await queueVpsStreamJob({
+          url: item.videoUrl,
+          fileName: item.fileName || '',
+          provider,
+          origin: 'batch',
         });
-
-        if (!fetchResponse.ok) {
-          sendEvent({ type: 'error', error: `Source server returned HTTP ${fetchResponse.status}: ${fetchResponse.statusText}` });
-          controller.close();
-          return;
-        }
-
-        if (!fetchResponse.body) {
-          sendEvent({ type: 'error', error: 'No readable stream available from source URL' });
-          controller.close();
-          return;
-        }
-
-        const cl = fetchResponse.headers.get('content-length');
-        const sourceTotal = cl ? parseInt(cl, 10) : undefined;
-
-        let finalFileName = fileName ? fileName.trim() : '';
-        if (!finalFileName) {
-          try {
-            const parsed = new URL(urlToFetch);
-            finalFileName = parsed.pathname.split('/').pop() || '';
-          } catch (_) {
-            finalFileName = '';
-          }
-        }
-        if (!finalFileName || !finalFileName.includes('.')) {
-          finalFileName = `video_${Date.now()}.mp4`;
-        }
-
-        const upload = new Upload({
-          client: storage.client,
-          queueSize: 8,
-          partSize: 20 * 1024 * 1024, // 20 MB parts
-          leavePartsOnError: false,
-          params: {
-            Bucket: storage.config.bucketName,
-            Key: finalFileName,
-            Body: fetchResponse.body,
-            ContentType: 'video/mp4',
-          },
-        });
-
-        let lastEmitTime = 0;
-        upload.on('httpUploadProgress', (progress) => {
-          const now = Date.now();
-          if (now - lastEmitTime >= 500 || progress.loaded === progress.total) {
-            sendEvent({
-              type: 'progress',
-              loaded: progress.loaded,
-              total: progress.total || sourceTotal,
-            });
-            lastEmitTime = now;
-          }
-        });
-
-        const heartbeat = setInterval(() => {
-          sendEvent({ type: 'ping' });
-        }, 2000);
-
-        try {
-          await upload.done();
-        } finally {
-          clearInterval(heartbeat);
-        }
-
-        const publicUrl = getStoragePublicUrl(finalFileName, storage.config.provider);
-        sendEvent({
-          type: 'done',
-          fileName: finalFileName,
-          provider: storage.config.provider,
-          bucket: storage.config.bucketName,
-          publicUrl,
-        });
-        try {
-          controller.close();
-        } catch (_) {}
-      } catch (err) {
-        console.error('Batch upload error:', err);
-        sendEvent({ type: 'error', error: err.message || 'Streaming upload failed' });
-        try {
-          controller.close();
-        } catch (_) {}
+        jobs.push(job);
       }
-    },
-  });
+      return NextResponse.json({ success: true, jobs });
+    }
 
-  return new Response(stream, {
-    headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache, no-transform',
-      'Connection': 'keep-alive',
-    },
-  });
+    const { videoUrl, fileName } = body;
+    if (!videoUrl) {
+      return NextResponse.json({ error: 'Missing videoUrl' }, { status: 400 });
+    }
+
+    const job = await queueVpsStreamJob({
+      url: videoUrl,
+      fileName: fileName || '',
+      provider,
+      origin: 'batch',
+    });
+
+    return NextResponse.json({ success: true, job });
+  } catch (err) {
+    console.error('Batch upload queue error:', err);
+    return NextResponse.json({ error: err.message || 'Failed to queue batch VPS stream' }, { status: 500 });
+  }
 }
