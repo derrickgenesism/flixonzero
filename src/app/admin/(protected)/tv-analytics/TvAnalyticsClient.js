@@ -137,7 +137,7 @@ export default function TvAnalyticsClient({ initialData }) {
         <div style={{ background: 'var(--bg2)', padding: '18px 20px', borderRadius: '12px', border: '1px solid var(--border)' }}>
           <div style={{ fontSize: '11px', color: 'var(--text3)', textTransform: 'uppercase', marginBottom: '6px' }}>Unique People Today</div>
           <div style={{ fontSize: '28px', fontWeight: '900', color: '#4ade80' }}>{kpis.uniqueToday || 0}</div>
-          <div style={{ fontSize: '12px', color: 'var(--text2)', marginTop: '4px' }}>{kpis.uniqueWeek || 0} this week · {kpis.uniqueAllTime || 0} all-time</div>
+          <div style={{ fontSize: '12px', color: 'var(--text2)', marginTop: '4px' }}>{kpis.uniqueDevicesToday || 0} devices today · {kpis.uniqueWeek || 0} people this week</div>
         </div>
 
         <div style={{ background: 'var(--bg2)', padding: '18px 20px', borderRadius: '12px', border: '1px solid var(--border)' }}>
@@ -202,7 +202,7 @@ export default function TvAnalyticsClient({ initialData }) {
         {/* Devices & Movie Suggestions */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div style={{ background: 'var(--bg2)', padding: '20px', borderRadius: '14px', border: '1px solid var(--border)' }}>
-            <h3 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: '800', color: '#fff' }}>📱 Audience Devices</h3>
+            <h3 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: '800', color: '#fff' }}>📱 Unique Devices Used</h3>
             {devices.length === 0 ? (
               <div style={{ color: 'var(--text3)', fontSize: '13px' }}>No device data yet.</div>
             ) : (

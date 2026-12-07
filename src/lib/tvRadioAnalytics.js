@@ -1,6 +1,24 @@
 import { createAdminClient } from '@/utils/supabase/admin';
 
 const PRESENCE_TTL_MS = 75 * 1000; // 75 seconds active window
+const EAT_OFFSET_MS = 3 * 60 * 60 * 1000; // Africa/Kampala (UTC+3)
+
+function getEatDayBounds() {
+  const nowUtcMs = Date.now();
+  const eatNow = new Date(nowUtcMs + EAT_OFFSET_MS);
+
+  const y = eatNow.getUTCFullYear();
+  const m = eatNow.getUTCMonth();
+  const d = eatNow.getUTCDate();
+  const dow = eatNow.getUTCDay();
+
+  const todayStart = new Date(Date.UTC(y, m, d) - EAT_OFFSET_MS);
+  const yesterdayStart = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
+  const weekStart = new Date(todayStart.getTime() - dow * 24 * 60 * 60 * 1000);
+  const monthStart = new Date(Date.UTC(y, m, 1) - EAT_OFFSET_MS);
+
+  return { todayStart, yesterdayStart, weekStart, monthStart };
+}
 
 function getPresenceMap() {
   if (!globalThis.__flixonBroadcastPresence) {
@@ -79,13 +97,7 @@ function parseTvPath(path = '') {
 
 export async function getTvRadioAnalytics() {
   const supabase = createAdminClient();
-  const now = new Date();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterdayStart = new Date(todayStart);
-  yesterdayStart.setDate(yesterdayStart.getDate() - 1);
-  const weekStart = new Date(todayStart);
-  weekStart.setDate(todayStart.getDate() - todayStart.getDay());
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const { todayStart, yesterdayStart, weekStart, monthStart } = getEatDayBounds();
 
   const [
     { data: rows, error },
@@ -114,6 +126,11 @@ export async function getTvRadioAnalytics() {
   const liveTvList = liveListeners.filter((l) => l.mode === 'tv');
   const liveRadioList = liveListeners.filter((l) => l.mode === 'radio');
 
+  // Unique live people right now (by userId or visitorId)
+  const liveUniquePeople = new Set(
+    liveListeners.map((l) => (l.userId ? `u:${l.userId}` : `v:${l.visitorId || l.key}`))
+  ).size;
+
   const liveStationBreakdownMap = {};
   liveListeners.forEach((l) => {
     const k = `${l.mode}|${l.stationName}`;
@@ -124,12 +141,16 @@ export async function getTvRadioAnalytics() {
   });
   const liveStationBreakdown = Object.values(liveStationBreakdownMap).sort((a, b) => b.count - a.count);
 
-  // Period buckets
-  const todayUniqueVisitors = new Set();
-  const yesterdayUniqueVisitors = new Set();
-  const weekUniqueVisitors = new Set();
-  const monthUniqueVisitors = new Set();
-  const allUniqueVisitors = new Set();
+  // Person uniqueness (account-level when logged in; device visitor_id when guest)
+  const todayUniquePeople = new Set();
+  const yesterdayUniquePeople = new Set();
+  const weekUniquePeople = new Set();
+  const monthUniquePeople = new Set();
+  const allUniquePeople = new Set();
+
+  // Device uniqueness (by browser/device visitor_id)
+  const todayUniqueDevices = new Set();
+  const weekUniqueDevices = new Set();
 
   let visitsToday = 0;
   let visitsYesterday = 0;
@@ -150,12 +171,12 @@ export async function getTvRadioAnalytics() {
 
   allRows.forEach((r) => {
     const dt = new Date(r.created_at);
-    const vid = r.visitor_id || r.session_id || String(r.id);
+    const deviceId = r.visitor_id || r.session_id || String(r.id);
+    const personKey = r.user_id ? `u:${r.user_id}` : `v:${deviceId}`;
     const parsed = parseTvPath(r.path);
     const device = detectDeviceLabel(r.user_agent);
 
-    deviceStats[device] = (deviceStats[device] || 0) + 1;
-    allUniqueVisitors.add(vid);
+    allUniquePeople.add(personKey);
 
     const isToday = dt >= todayStart;
     const isYesterday = dt >= yesterdayStart && dt < todayStart;
@@ -164,18 +185,20 @@ export async function getTvRadioAnalytics() {
 
     if (isToday) {
       visitsToday++;
-      todayUniqueVisitors.add(vid);
+      todayUniquePeople.add(personKey);
+      todayUniqueDevices.add(deviceId);
     } else if (isYesterday) {
       visitsYesterday++;
-      yesterdayUniqueVisitors.add(vid);
+      yesterdayUniquePeople.add(personKey);
     }
     if (isWeek) {
       visitsWeek++;
-      weekUniqueVisitors.add(vid);
+      weekUniquePeople.add(personKey);
+      weekUniqueDevices.add(deviceId);
     }
     if (isMonth) {
       visitsMonth++;
-      monthUniqueVisitors.add(vid);
+      monthUniquePeople.add(personKey);
     }
 
     if (parsed.event === 'movie_suggestion_click') {
@@ -190,27 +213,31 @@ export async function getTvRadioAnalytics() {
       return;
     }
 
+    // Track device count once per unique device-day (or per event cleanly)
+    deviceStats[device] = deviceStats[device] || new Set();
+    deviceStats[device].add(deviceId);
+
     if (parsed.mode === 'radio') {
       radioPlaysAll++;
       if (isToday) radioPlaysToday++;
       if (parsed.station) {
         if (!radioStationStats[parsed.station]) {
-          radioStationStats[parsed.station] = { name: parsed.station, plays: 0, visitors: new Set(), playsToday: 0 };
+          radioStationStats[parsed.station] = { name: parsed.station, plays: 0, viewers: new Set(), playsToday: 0 };
         }
         radioStationStats[parsed.station].plays += 1;
         if (isToday) radioStationStats[parsed.station].playsToday += 1;
-        radioStationStats[parsed.station].visitors.add(vid);
+        radioStationStats[parsed.station].viewers.add(personKey);
       }
     } else {
       tvPlaysAll++;
       if (isToday) tvPlaysToday++;
       if (parsed.station) {
         if (!tvStationStats[parsed.station]) {
-          tvStationStats[parsed.station] = { name: parsed.station, plays: 0, visitors: new Set(), playsToday: 0 };
+          tvStationStats[parsed.station] = { name: parsed.station, plays: 0, viewers: new Set(), playsToday: 0 };
         }
         tvStationStats[parsed.station].plays += 1;
         if (isToday) tvStationStats[parsed.station].playsToday += 1;
-        tvStationStats[parsed.station].visitors.add(vid);
+        tvStationStats[parsed.station].viewers.add(personKey);
       }
     }
   });
@@ -248,12 +275,12 @@ export async function getTvRadioAnalytics() {
   });
 
   const topTvStations = Object.values(tvStationStats)
-    .map((s) => ({ name: s.name, plays: s.plays, playsToday: s.playsToday, uniqueViewers: s.visitors.size }))
+    .map((s) => ({ name: s.name, plays: s.plays, playsToday: s.playsToday, uniqueViewers: s.viewers.size }))
     .sort((a, b) => b.plays - a.plays)
     .slice(0, 15);
 
   const topRadioStations = Object.values(radioStationStats)
-    .map((s) => ({ name: s.name, plays: s.plays, playsToday: s.playsToday, uniqueListeners: s.visitors.size }))
+    .map((s) => ({ name: s.name, plays: s.plays, playsToday: s.playsToday, uniqueListeners: s.viewers.size }))
     .sort((a, b) => b.plays - a.plays)
     .slice(0, 15);
 
@@ -262,12 +289,13 @@ export async function getTvRadioAnalytics() {
     .slice(0, 10);
 
   const devices = Object.entries(deviceStats)
-    .map(([name, count]) => ({ name, count }))
+    .map(([name, vidSet]) => ({ name, count: vidSet.size }))
     .sort((a, b) => b.count - a.count);
 
   return {
     live: {
       totalNow: liveListeners.length,
+      uniquePeopleNow: liveUniquePeople,
       watchingTvNow: liveTvList.length,
       listeningRadioNow: liveRadioList.length,
       stationBreakdown: liveStationBreakdown,
@@ -279,11 +307,13 @@ export async function getTvRadioAnalytics() {
       visitsWeek,
       visitsMonth,
       allTimeTotal: allTimeCount || allRows.length,
-      uniqueToday: todayUniqueVisitors.size,
-      uniqueYesterday: yesterdayUniqueVisitors.size,
-      uniqueWeek: weekUniqueVisitors.size,
-      uniqueMonth: monthUniqueVisitors.size,
-      uniqueAllTime: allUniqueVisitors.size,
+      uniqueToday: todayUniquePeople.size,
+      uniqueDevicesToday: todayUniqueDevices.size,
+      uniqueYesterday: yesterdayUniquePeople.size,
+      uniqueWeek: weekUniquePeople.size,
+      uniqueDevicesWeek: weekUniqueDevices.size,
+      uniqueMonth: monthUniquePeople.size,
+      uniqueAllTime: allUniquePeople.size,
       tvPlaysToday,
       radioPlaysToday,
       tvPlaysAll,

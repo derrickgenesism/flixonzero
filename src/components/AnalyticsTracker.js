@@ -214,7 +214,7 @@ export default function AnalyticsTracker() {
 
     // 3. Canonical path resolution
     const currentPath = pathname || (typeof window !== 'undefined' ? window.location.pathname : '/');
-    if (!currentPath || currentPath.startsWith('/admin') || currentPath.startsWith('/api')) {
+    if (!currentPath || currentPath.startsWith('/admin') || currentPath.startsWith('/api') || currentPath === '/account/tv') {
       return;
     }
 
