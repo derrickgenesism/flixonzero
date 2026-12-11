@@ -8,7 +8,7 @@ import { processExtraProfileCharge, checkExtraProfileTransactionStatus } from '.
 // Random avatar colors
 const COLORS = ['#e50914', '#4ade80', '#fbbf24', '#60a5fa', '#a78bfa'];
 
-export default function ProfilesClient({ initialProfiles, maxAllowed = 2, extraProfilePrice = 5000 }) {
+export default function ProfilesClient({ initialProfiles, maxAllowed = 2, extraProfilePrice = 5000, tvEnabled = false }) {
   const router = useRouter();
   const [profiles, setProfiles] = useState(initialProfiles);
   const [manageMode, setManageMode] = useState(false);
@@ -317,14 +317,16 @@ export default function ProfilesClient({ initialProfiles, maxAllowed = 2, extraP
           {manageMode ? 'Done' : 'Manage Profiles'}
         </button>
 
-        <button
-          type="button"
-          onClick={() => router.push('/account/tv')}
-          className="gms-btn gms-btn--primary"
-          style={{ padding: '11px 22px', fontSize: '14px', fontWeight: '800' }}
-        >
-          📺 Watch TV
-        </button>
+        {tvEnabled && (
+          <button
+            type="button"
+            onClick={() => router.push('/account/tv')}
+            className="gms-btn gms-btn--primary"
+            style={{ padding: '11px 22px', fontSize: '14px', fontWeight: '800' }}
+          >
+            📺 Watch TV
+          </button>
+        )}
 
         <button
           type="button"

@@ -35,8 +35,17 @@ export async function GET() {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const channels = await getUgandaTvChannels({ includeDisabled: true });
-  return NextResponse.json({ success: true, channels });
+  const admin = createAdminClient();
+  const [{ data: toggleSetting }, channels] = await Promise.all([
+    admin.from('admin_settings').select('setting_value').eq('setting_key', 'tv_enabled').maybeSingle(),
+    getUgandaTvChannels({ includeDisabled: true }),
+  ]);
+
+  return NextResponse.json({
+    success: true,
+    tvEnabled: toggleSetting?.setting_value === 'true',
+    channels,
+  });
 }
 
 export async function POST(req) {
@@ -56,6 +65,26 @@ export async function POST(req) {
   const { action = 'save' } = body || {};
 
   try {
+    if (action === 'toggle_platform') {
+      const enabled = Boolean(body.enabled);
+      const { error } = await admin.from('admin_settings').upsert(
+        {
+          setting_key: 'tv_enabled',
+          setting_value: enabled ? 'true' : 'false',
+        },
+        { onConflict: 'setting_key' }
+      );
+      if (error) throw error;
+
+      revalidatePath('/account');
+      revalidatePath('/account/tv');
+      revalidatePath('/account/profile');
+      revalidatePath('/profiles');
+      revalidatePath('/admin/settings');
+
+      return NextResponse.json({ success: true, tvEnabled: enabled });
+    }
+
     let channelsToSave;
 
     if (action === 'reset') {

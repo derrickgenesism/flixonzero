@@ -120,12 +120,21 @@ export default async function AccountPage() {
     name: affiliateConfig.boostName
   } : null;
 
+  const { data: tvSetting } = await _injectedAdminClient()
+    .from('admin_settings')
+    .select('setting_value')
+    .eq('setting_key', 'tv_enabled')
+    .maybeSingle();
+  const tvEnabled = tvSetting?.setting_value === 'true';
+
   const hasPendingManual = transactions?.some(t => t.status === 'pending');
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
       <Navbar />
       <main style={{ maxWidth: '900px', margin: '0 auto', padding: '96px 20px 60px', boxSizing: 'border-box', width: '100%' }}>
+        {tvEnabled ? (
+          <>
         {/* ── INDEPENDENT PARTITION 1: WATCH TELEVISION & LISTEN TO RADIO ── */}
         <section
           aria-label="Watch Television and Listen to Radio"
@@ -223,6 +232,10 @@ export default async function AccountPage() {
           </span>
           <div style={{ flex: 1, height: '1px', background: 'rgba(255,255,255,0.09)' }} />
         </div>
+          </>
+        ) : (
+          <h1 style={{ fontSize: '32px', fontWeight: '900', marginBottom: '24px' }}>My Account</h1>
+        )}
 
         {hasPendingManual && (
           <div style={{ background: 'rgba(2, 132, 199, 0.12)', border: '1px solid rgba(56, 189, 248, 0.35)', borderRadius: '12px', padding: '16px 20px', marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '14px', boxSizing: 'border-box' }}>

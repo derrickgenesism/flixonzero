@@ -31,6 +31,7 @@ export default async function ProfilesPage() {
   if (maxAllowed > 5) maxAllowed = 5;
 
   const extraProfilePrice = parseInt(getSetting('extra_profile_price', '5000')) || 5000;
+  const tvEnabled = getSetting('tv_enabled', 'false') === 'true';
 
   const profiles = await getProfiles();
 
@@ -45,6 +46,7 @@ export default async function ProfilesPage() {
           initialProfiles={profiles} 
           maxAllowed={maxAllowed} 
           extraProfilePrice={extraProfilePrice} 
+          tvEnabled={tvEnabled}
         />
       </main>
     </div>

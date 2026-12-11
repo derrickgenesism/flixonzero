@@ -27,6 +27,16 @@ export default async function WatchTvPage({ searchParams }) {
 
   const admin = createAdminClient();
 
+  const { data: tvSetting } = await admin
+    .from('admin_settings')
+    .select('setting_value')
+    .eq('setting_key', 'tv_enabled')
+    .maybeSingle();
+
+  if (tvSetting?.setting_value !== 'true') {
+    redirect('/account');
+  }
+
   const [channels, radios, moviesRes] = await Promise.all([
     getUgandaTvChannels(),
     getUgandaRadioStations(),

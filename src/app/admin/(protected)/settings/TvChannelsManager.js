@@ -5,12 +5,40 @@ import Link from 'next/link';
 
 const CATEGORIES = ['Luganda', 'News & Talk', 'Entertainment', 'Regional', 'Faith & Family', 'Sports', 'Music'];
 
-export default function TvChannelsManager({ initialChannels = [] }) {
+export default function TvChannelsManager({ initialChannels = [], initialTvEnabled = false }) {
+  const [tvEnabled, setTvEnabled] = useState(Boolean(initialTvEnabled));
+  const [togglingPlatform, setTogglingPlatform] = useState(false);
   const [channels, setChannels] = useState(initialChannels);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null);
   const [editingId, setEditingId] = useState(null);
+
+  const handleTogglePlatform = async () => {
+    const nextState = !tvEnabled;
+    setTogglingPlatform(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch('/api/admin/tv-channels', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'toggle_platform', enabled: nextState }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update TV status');
+      setTvEnabled(Boolean(data.tvEnabled));
+      setStatusMsg({
+        ok: true,
+        text: data.tvEnabled
+          ? '📺 Live TV & Radio Platform is now ENABLED on user profiles.'
+          : '🚫 Live TV & Radio Platform is now DISABLED and hidden from all users.',
+      });
+    } catch (err) {
+      setStatusMsg({ ok: false, text: `❌ ${err.message}` });
+    } finally {
+      setTogglingPlatform(false);
+    }
+  };
 
   // Add new channel form state
   const [newName, setNewName] = useState('');
@@ -153,7 +181,28 @@ export default function TvChannelsManager({ initialChannels = [] }) {
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={handleTogglePlatform}
+            disabled={togglingPlatform}
+            style={{
+              background: tvEnabled ? 'rgba(239,68,68,0.16)' : 'rgba(16,185,129,0.16)',
+              border: `1px solid ${tvEnabled ? '#ef4444' : '#10b981'}`,
+              color: tvEnabled ? '#fca5a5' : '#4ade80',
+              padding: '8px 14px',
+              borderRadius: '6px',
+              fontSize: '12px',
+              fontWeight: '800',
+              cursor: togglingPlatform ? 'not-allowed' : 'pointer',
+            }}
+          >
+            {togglingPlatform
+              ? 'Updating...'
+              : tvEnabled
+                ? '🚫 Disable TV Platform'
+                : '✅ Enable TV Platform'}
+          </button>
           <Link
             href="/account/tv"
             target="_blank"
@@ -188,6 +237,29 @@ export default function TvChannelsManager({ initialChannels = [] }) {
             {syncing ? 'Syncing...' : '🔄 Sync Famelack Uganda'}
           </button>
         </div>
+      </div>
+
+      {/* Master Visibility Status Strip */}
+      <div
+        style={{
+          marginBottom: '16px',
+          padding: '12px 16px',
+          borderRadius: '8px',
+          background: tvEnabled ? 'rgba(16,185,129,0.08)' : 'rgba(239,68,68,0.08)',
+          border: `1px solid ${tvEnabled ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}`,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '10px',
+          fontSize: '13px',
+        }}
+      >
+        <span style={{ color: tvEnabled ? '#4ade80' : '#fca5a5', fontWeight: '700' }}>
+          {tvEnabled
+            ? '● TV & Radio Status: ACTIVE — Visible on logged-in user profiles'
+            : '○ TV & Radio Status: DISABLED (Default) — Hidden from all user pages'}
+        </span>
       </div>
 
       {statusMsg && (
