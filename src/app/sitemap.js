@@ -1,100 +1,71 @@
 import { createAdminClient } from '@/utils/supabase/admin';
+import { SITE_URL, VJ_HUBS, CURATED_TOPIC_HUBS } from '@/lib/seoCatalog';
 
-// ALL known VJ and genre category pages — hardcoded so they ALWAYS appear in sitemap
-// regardless of DB connectivity. These are our highest-value SEO pages.
-const STATIC_CATEGORIES = [
-  // VJ Translators — priority 0.95
-  { slug: 'VJ Junior', isVJ: true },
-  { slug: 'VJ Emmy', isVJ: true },
-  { slug: 'VJ ICE P', isVJ: true },
-  { slug: 'VJ Jingo', isVJ: true },
-  { slug: 'VJ Mark', isVJ: true },
-  { slug: 'VJ Kamil', isVJ: true },
-  // Genres — priority 0.80
-  { slug: 'Action', isVJ: false },
-  { slug: 'Adventure', isVJ: false },
-  { slug: 'Drama', isVJ: false },
-  { slug: 'Comedy', isVJ: false },
-  { slug: 'Science Fiction', isVJ: false },
-  { slug: 'Horror', isVJ: false },
-  { slug: 'Thriller', isVJ: false },
-  { slug: 'Romance', isVJ: false },
-  { slug: 'Family', isVJ: false },
-  { slug: 'Animation', isVJ: false },
-  { slug: 'Crime', isVJ: false },
-  { slug: 'Mystery', isVJ: false },
-  { slug: 'Biography', isVJ: false },
-  { slug: 'History', isVJ: false },
-  { slug: 'Sport', isVJ: false },
-  { slug: 'War', isVJ: false },
-  { slug: 'Music', isVJ: false },
-  { slug: 'Documentary', isVJ: false },
+// Genre category pages — always included in sitemap alongside clean /vj and /translated-movies hubs.
+const GENRE_CATEGORIES = [
+  'Action', 'Adventure', 'Drama', 'Comedy', 'Science Fiction', 'Horror',
+  'Thriller', 'Romance', 'Family', 'Animation', 'Crime', 'Mystery',
+  'Biography', 'History', 'Sport', 'War', 'Music', 'Documentary', 'Fantasy',
+  'Free to Watch',
 ];
 
 export default async function sitemap() {
-  const baseUrl = 'https://flixon.net';
+  const baseUrl = SITE_URL;
+  const now = new Date();
 
-  // Base static routes
   const staticPages = [
-    {
-      url: baseUrl,
-      lastModified: new Date(),
-      changeFrequency: 'daily',
-      priority: 1.0,
-    },
-    {
-      url: `${baseUrl}/checkout`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.9,
-    },
-    {
-      url: `${baseUrl}/series`,
-      lastModified: new Date(),
-      changeFrequency: 'daily',
-      priority: 0.85,
-    },
-    {
-      url: `${baseUrl}/movies`,
-      lastModified: new Date(),
-      changeFrequency: 'daily',
-      priority: 0.85,
-    },
-    {
-      url: `${baseUrl}/search`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.7,
-    },
+    { url: baseUrl, lastModified: now, changeFrequency: 'daily', priority: 1.0 },
+    { url: `${baseUrl}/vj`, lastModified: now, changeFrequency: 'daily', priority: 0.98 },
+    { url: `${baseUrl}/translated-movies`, lastModified: now, changeFrequency: 'daily', priority: 0.98 },
+    { url: `${baseUrl}/downloads`, lastModified: now, changeFrequency: 'weekly', priority: 0.92 },
+    { url: `${baseUrl}/movies`, lastModified: now, changeFrequency: 'daily', priority: 0.90 },
+    { url: `${baseUrl}/series`, lastModified: now, changeFrequency: 'daily', priority: 0.85 },
+    { url: `${baseUrl}/checkout`, lastModified: now, changeFrequency: 'weekly', priority: 0.85 },
+    { url: `${baseUrl}/search`, lastModified: now, changeFrequency: 'weekly', priority: 0.70 },
   ];
 
-  // Hardcoded category pages — always included
-  const categoryUrls = STATIC_CATEGORIES.map(cat => ({
-    url: `${baseUrl}/category/${encodeURIComponent(cat.slug)}`,
-    lastModified: new Date(),
+  const vjUrls = VJ_HUBS.map(vj => ({
+    url: `${baseUrl}/vj/${vj.slug}`,
+    lastModified: now,
     changeFrequency: 'daily',
-    priority: cat.isVJ ? 0.95 : 0.80,
+    priority: 0.96,
+  }));
+
+  const topicUrls = CURATED_TOPIC_HUBS.map(topic => ({
+    url: `${baseUrl}/translated-movies/${topic.slug}`,
+    lastModified: now,
+    changeFrequency: 'daily',
+    priority: 0.94,
+  }));
+
+  const categoryUrls = GENRE_CATEGORIES.map(slug => ({
+    url: `${baseUrl}/category/${encodeURIComponent(slug)}`,
+    lastModified: now,
+    changeFrequency: 'daily',
+    priority: 0.82,
   }));
 
   let movieUrls = [];
   let seriesUrls = [];
   let collectionUrls = [];
+  let appDownloadUrls = [];
 
   try {
     const supabase = createAdminClient();
 
-    // 1. Fetch movies
+    // 1. Fetch active non-quarantined movies
     const { data: movies } = await supabase
       .from('movies')
-      .select('id, updated_at, created_at')
-      .order('updated_at', { ascending: false });
+      .select('id, created_at')
+      .neq('type', 'broken_quarantine')
+      .order('created_at', { ascending: false });
 
     if (movies && movies.length > 0) {
       movieUrls = movies.map(m => ({
         url: `${baseUrl}/movie/${m.id}`,
-        lastModified: new Date(m.updated_at || m.created_at || new Date()),
+        lastModified: new Date(m.created_at || now),
         changeFrequency: 'weekly',
-        priority: 0.9,
+        priority: 0.88,
       }));
     }
 
@@ -107,9 +78,9 @@ export default async function sitemap() {
     if (series && series.length > 0) {
       seriesUrls = series.map(s => ({
         url: `${baseUrl}/series/${s.id}`,
-        lastModified: new Date(s.created_at || new Date()),
+        lastModified: new Date(s.created_at || now),
         changeFrequency: 'weekly',
-        priority: 0.75,
+        priority: 0.78,
       }));
     }
 
@@ -122,41 +93,44 @@ export default async function sitemap() {
     if (collections && collections.length > 0) {
       collectionUrls = collections.map(c => ({
         url: `${baseUrl}/collection/${c.slug}`,
-        lastModified: new Date(c.created_at || new Date()),
+        lastModified: new Date(c.created_at || now),
         changeFrequency: 'weekly',
-        priority: 0.70,
+        priority: 0.75,
       }));
     }
 
-    // 4. Discover any dynamic categories in the DB
-    const { data: dbCats } = await supabase
-      .from('movies')
-      .select('categories');
+    // 4. Fetch active shared APK app slugs
+    const { data: appsSetting } = await supabase
+      .from('admin_settings')
+      .select('setting_value')
+      .eq('setting_key', 'shared_apps_list')
+      .maybeSingle();
 
-    if (dbCats) {
-      const knownSlugs = new Set(STATIC_CATEGORIES.map(c => c.slug.toLowerCase()));
-      const extraCats = new Set();
-      dbCats.forEach(row => {
-        if (Array.isArray(row.categories)) {
-          row.categories.forEach(cat => {
-            if (cat && cat.trim() && !knownSlugs.has(cat.toLowerCase().trim())) {
-              extraCats.add(cat.trim());
-            }
-          });
-        }
-      });
-      extraCats.forEach(cat => {
-        categoryUrls.push({
-          url: `${baseUrl}/category/${encodeURIComponent(cat)}`,
-          lastModified: new Date(),
-          changeFrequency: 'daily',
-          priority: cat.toLowerCase().startsWith('vj') ? 0.90 : 0.75,
-        });
-      });
+    if (appsSetting?.setting_value) {
+      try {
+        const apps = JSON.parse(appsSetting.setting_value);
+        appDownloadUrls = (apps || [])
+          .filter(a => a?.id && a.is_active !== false)
+          .map(a => ({
+            url: `${baseUrl}/downloads/${encodeURIComponent(a.id)}`,
+            lastModified: now,
+            changeFrequency: 'weekly',
+            priority: 0.85,
+          }));
+      } catch (_) {}
     }
   } catch (err) {
     console.error('Sitemap DB error (non-fatal):', err.message);
   }
 
-  return [...staticPages, ...categoryUrls, ...movieUrls, ...seriesUrls, ...collectionUrls];
+  return [
+    ...staticPages,
+    ...vjUrls,
+    ...topicUrls,
+    ...categoryUrls,
+    ...appDownloadUrls,
+    ...movieUrls,
+    ...seriesUrls,
+    ...collectionUrls,
+  ];
 }

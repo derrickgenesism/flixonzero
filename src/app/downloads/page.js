@@ -1,15 +1,27 @@
 import { createAdminClient } from '@/utils/supabase/admin';
 import PublicDownloadsClient from './PublicDownloadsClient';
+import { SITE_URL, buildBreadcrumbSchema, buildItemListSchema, buildFaqSchema } from '@/lib/seoCatalog';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-  title: 'Downloaders Premium & Watch Free Movies — FlixOn Uganda',
-  description: 'Download premium Android APKs with zero ads, high-speed video downloaders, and stream free Luganda translated movies by VJ Junior, VJ Emmy, VJ Ice P & all VJs.',
+  title: 'Free Translated Movies App APK (2026) & Free Luganda Movies — FlixOn Uganda',
+  description: 'Download clean VJ Luganda translated movies app APK, VidMate, BlackHole & fast video downloaders for Android. Plus watch free Luganda translated movies by VJ Junior & VJ Ice P.',
+  keywords: [
+    'free translated movies app apk',
+    'vj luganda translated movies app',
+    'luganda translated movies apk',
+    'free translated movies in luganda',
+    'download vj junior movies apk',
+    'FlixOn Uganda APK',
+  ],
+  alternates: { canonical: `${SITE_URL}/downloads` },
   openGraph: {
-    title: 'Downloaders Premium & Free Luganda Movies — FlixOn',
-    description: 'High-speed Android apps & 100% free Luganda translated movies online. Direct storage download.'
-  }
+    title: 'Free Translated Movies App APK & Free Luganda Movies — FlixOn Uganda',
+    description: 'Verified clean Android APK downloads & 100% free Luganda translated movies online.',
+    url: `${SITE_URL}/downloads`,
+    type: 'website',
+  },
 };
 
 export default async function DownloadsPublicPage({ searchParams }) {
@@ -60,11 +72,34 @@ export default async function DownloadsPublicPage({ searchParams }) {
 
   const displayMovies = Array.from(movieMap.values()).slice(0, 8);
 
+  const schemas = [
+    buildBreadcrumbSchema([
+      { name: 'Home', url: '/' },
+      { name: 'Free Translated Movies App APK', url: '/downloads' },
+    ]),
+    buildItemListSchema({
+      name: 'Free Translated Movies & Android APK Downloads — FlixOn',
+      description: metadata.description,
+      url: '/downloads',
+      movies: displayMovies,
+      total: displayMovies.length,
+    }),
+    buildFaqSchema([
+      {
+        q: 'Where can I download a Free Translated Movies App APK in Uganda?',
+        a: 'Download clean verified Android downloader APKs and stream free Luganda translated movies directly from FlixOn Uganda (/downloads).',
+      },
+    ]),
+  ].filter(Boolean);
+
   return (
-    <PublicDownloadsClient 
-      apps={activeApps} 
-      movies={displayMovies} 
-      initialAppKey={initialAppKey} 
-    />
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schemas) }} />
+      <PublicDownloadsClient 
+        apps={activeApps} 
+        movies={displayMovies} 
+        initialAppKey={initialAppKey} 
+      />
+    </>
   );
 }

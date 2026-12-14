@@ -9,27 +9,29 @@ import MovieRow from '@/components/MovieRow';
 import PaginatedMovieGrid from '@/components/PaginatedMovieGrid';
 import CategoryBar from '@/components/CategoryBar';
 import FreeMoviesHero from '@/components/FreeMoviesHero';
+import Link from 'next/link';
 import { parseOfferSettings } from '@/lib/offer';
+import { CURATED_TOPIC_HUBS, VJ_HUBS, buildFaqSchema, buildItemListSchema } from '@/lib/seoCatalog';
 
 export const metadata = {
-  title: 'FlixOn Uganda — Watch VJ Translated Movies Online | Luganda Dubbed Films',
-  description: 'FlixOn is Uganda\'s #1 streaming platform for VJ translated movies. Watch the latest Hollywood and Bollywood films dubbed in Luganda by VJ Junior, VJ Emmy, VJ Ice P, VJ Jingo, VJ Mark and more. Stream or download movies online in Uganda.',
+  title: 'FlixOn Uganda — New Luganda Translated Movies 2026 | VJ Junior, VJ Ice P & VJ Emmy',
+  description: 'Watch and download the newest Luganda translated movies (2026) online in Uganda. Stream VJ Junior, VJ Ice P, VJ Emmy & VJ Jingo action, romance, high school & horror films on FlixOn.',
   keywords: [
-    'VJ translated movies Uganda',
-    'VJ Junior movies',
-    'VJ Emmy movies',
-    'VJ Ice P movies',
-    'VJ Jingo movies',
+    'translated movies by vj junior',
+    'new translated movies 2026',
+    'translated movies by vj junior 2026',
+    'translated movies by vj ice p',
+    'free translated movies in luganda',
+    'best translated movies',
+    'munowatch translated movies',
+    'free translated movies app apk',
     'filimu enjogerere',
-    'Luganda movies online',
-    'download translated movies Uganda',
+    'luganda translated movies',
     'FlixOn Uganda',
-    'watch movies Uganda',
-    'stream Luganda movies'
   ],
   openGraph: {
-    title: 'FlixOn Uganda — #1 VJ Translated Movies & Series Streaming',
-    description: 'Watch thousands of movies translated by VJ Junior, VJ Emmy, VJ Ice P & VJ Jingo in Luganda. Fast streaming and download with Mobile Money.',
+    title: 'FlixOn Uganda — New Luganda Translated Movies 2026 | VJ Junior & VJ Ice P',
+    description: 'Watch hundreds of 2026 Luganda translated movies by VJ Junior, VJ Emmy, VJ Ice P & VJ Jingo. Fast streaming and download on FlixOn Uganda.',
     url: 'https://flixon.net',
     siteName: 'FlixOn Uganda',
     locale: 'en_UG',
@@ -142,9 +144,8 @@ export default async function Home({ searchParams }) {
   const trending = isSectionEnabled('Trending') ? safeMovies.filter(m => m.is_trending && !m.is_coming_soon).slice(0, 15) : [];
   const latest2026 = isSectionEnabled('Latest 2026') ? safeMovies.filter(m => {
     if (m.is_coming_soon) return false;
-    const d = new Date(m.release_date);
-    return d.getFullYear() === 2026;
-  }).slice(0, 15) : [];
+    return Number(m.release_year) === 2026 || /\b2026\b/.test(m.title || '');
+  }).slice(0, 18) : [];
   const freeMovies = isSectionEnabled('Free') ? safeMovies.filter(m => (m.type === 'genesis_free_movie' || m.categories?.includes('Free to Watch')) && !m.is_coming_soon).slice(0, 15) : [];
   // eslint-disable-next-line react-hooks/purity
   const now = Date.now();
@@ -187,9 +188,30 @@ export default async function Home({ searchParams }) {
     series = series.slice(0, 15);
   }
   const heroMovies = safeMovies.filter(m => m.thumbnail_url).slice(0, 6);
+  const homeFaqSchema = buildFaqSchema([
+    {
+      q: 'Where can I watch new translated movies 2026 in Luganda?',
+      a: 'FlixOn Uganda streams the newest 2026 Luganda translated movies by VJ Junior, VJ Ice P, VJ Emmy, VJ Jingo, and VJ Mark online and offline on mobile and desktop.',
+    },
+    {
+      q: 'Does FlixOn have free translated movies in Luganda and an Android APK?',
+      a: 'Yes! Visit the Free Translated Movies hub or the Downloads APK Hub on FlixOn to watch free Luganda movies and install clean Android apps.',
+    },
+  ]);
+  const homeItemListSchema = buildItemListSchema({
+    name: 'Latest 2026 Luganda Translated Movies — FlixOn Uganda',
+    description: metadata.description,
+    url: '/',
+    movies: latest2026.length > 0 ? latest2026 : safeMovies.slice(0, 20),
+    total: safeMovies.length,
+  });
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify([homeItemListSchema, homeFaqSchema].filter(Boolean)) }}
+      />
       <Navbar />
 
       {/* Hero Slider */}
@@ -305,21 +327,28 @@ export default async function Home({ searchParams }) {
           </>
         )}
 
-        {/* SEO Content Section â€” Uganda VJ keyword text for Google */}
+        {/* SEO Content Section — Uganda VJ keyword text & crawlable hub links for Google */}
         <section aria-label="About FlixOn Uganda" style={{ padding: '0 40px', maxWidth: '1100px', margin: '0 auto 40px' }}>
           <div style={{ background: 'var(--bg2)', borderRadius: '16px', padding: '32px', border: '1px solid rgba(255,255,255,0.07)' }}>
-            <h2 style={{ fontSize: '22px', fontWeight: '800', color: '#fff', margin: '0 0 12px' }}>
-              Uganda&apos;s #1 Platform for VJ Translated Movies
-            </h2>
-            <p style={{ fontSize: '14px', color: 'var(--text2)', lineHeight: '1.85', margin: '0 0 16px', maxWidth: '800px' }}>
-              FlixOn is Uganda&apos;s leading streaming platform for VJ translated movies. Watch thousands of Hollywood and Bollywood blockbusters with authentic Luganda voice-overs from Uganda&apos;s top VJ translators â€” <strong style={{ color: 'var(--text)' }}>VJ Junior</strong>, <strong style={{ color: 'var(--text)' }}>VJ Emmy</strong>, <strong style={{ color: 'var(--text)' }}>VJ Ice P</strong>, <strong style={{ color: 'var(--text)' }}>VJ Jingo</strong>, and <strong style={{ color: 'var(--text)' }}>VJ Mark</strong>.
+            <h1 style={{ fontSize: 'clamp(22px, 3.2vw, 30px)', fontWeight: '900', color: '#fff', margin: '0 0 12px', letterSpacing: '-0.4px' }}>
+              Watch New Luganda Translated Movies (2026) — VJ Junior, VJ Ice P &amp; VJ Emmy
+            </h1>
+            <p style={{ fontSize: '14px', color: 'var(--text2)', lineHeight: '1.85', margin: '0 0 14px', maxWidth: '840px' }}>
+              FlixOn is Uganda&apos;s #1 streaming platform for <strong style={{ color: 'var(--text)' }}>Luganda translated movies (Filimu Enjogerere)</strong>. Watch and download the newest 2026 Hollywood, Nollywood, and Asian blockbusters voiced by Uganda&apos;s top Video Jockeys — <Link href="/vj/vj-junior" style={{ color: '#fff', fontWeight: '700', textDecoration: 'underline' }}>VJ Junior</Link>, <Link href="/vj/vj-ice-p" style={{ color: '#fff', fontWeight: '700', textDecoration: 'underline' }}>VJ Ice P</Link>, <Link href="/vj/vj-emmy" style={{ color: '#fff', fontWeight: '700', textDecoration: 'underline' }}>VJ Emmy</Link>, <Link href="/vj/vj-jingo" style={{ color: '#fff', fontWeight: '700', textDecoration: 'underline' }}>VJ Jingo</Link>, <Link href="/vj/vj-soul" style={{ color: '#fff', fontWeight: '700', textDecoration: 'underline' }}>VJ Soul</Link>, and <Link href="/vj/vj-ulio" style={{ color: '#fff', fontWeight: '700', textDecoration: 'underline' }}>VJ Ulio</Link>.
             </p>
-            <p style={{ fontSize: '14px', color: 'var(--text2)', lineHeight: '1.85', margin: '0 0 20px', maxWidth: '800px' }}>
-              Whether you&apos;re searching for VJ Junior action movies, VJ Emmy comedies, or the latest VJ Ice P translated films â€” FlixOn has the biggest library of Luganda dubbed movies in Uganda. Stream or download anytime on your phone, tablet, or TV.
+            <p style={{ fontSize: '14px', color: 'var(--text2)', lineHeight: '1.85', margin: '0 0 20px', maxWidth: '840px' }}>
+              Explore <Link href="/translated-movies/action-movies-vj-junior-2026" style={{ color: 'var(--acc)', fontWeight: '700' }}>VJ Junior 2026 Action</Link>, <Link href="/translated-movies/romance-movies-vj-junior-2026" style={{ color: 'var(--acc)', fontWeight: '700' }}>VJ Junior Romance &amp; Love Stories</Link>, <Link href="/translated-movies/high-school-movies-vj-junior" style={{ color: 'var(--acc)', fontWeight: '700' }}>High School 18+ Movies</Link>, <Link href="/translated-movies/horror-movies-vj-junior-2026" style={{ color: 'var(--acc)', fontWeight: '700' }}>VJ Junior Horror</Link>, or <Link href="/translated-movies/free-translated-movies" style={{ color: '#4ade80', fontWeight: '700' }}>Free Translated Movies in Luganda</Link>.
             </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-              {['VJ Junior Movies', 'VJ Emmy Movies', 'VJ Ice P Movies', 'VJ Jingo Movies', 'VJ Mark Movies', 'Action Movies Uganda', 'Comedy Movies Uganda', 'Luganda Dubbed Films'].map(tag => (
-                <span key={tag} style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', color: 'var(--text3)', fontWeight: '600' }}>{tag}</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {VJ_HUBS.slice(0, 6).map(vj => (
+                <Link key={vj.slug} href={`/vj/${vj.slug}`} style={{ background: 'rgba(229,9,20,0.12)', border: '1px solid rgba(229,9,20,0.3)', padding: '5px 13px', borderRadius: '20px', fontSize: '12px', color: '#fff', fontWeight: '700', textDecoration: 'none' }}>
+                  {vj.name} Movies
+                </Link>
+              ))}
+              {CURATED_TOPIC_HUBS.slice(0, 8).map(hub => (
+                <Link key={hub.slug} href={`/translated-movies/${hub.slug}`} style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', padding: '5px 13px', borderRadius: '20px', fontSize: '12px', color: 'var(--text2)', fontWeight: '600', textDecoration: 'none' }}>
+                  {hub.h1.replace(/ \(.*\)/, '')}
+                </Link>
               ))}
             </div>
           </div>

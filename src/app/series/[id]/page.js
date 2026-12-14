@@ -3,17 +3,30 @@ import Navbar from '@/components/Navbar';
 import Link from 'next/link';
 import MovieRow from '@/components/MovieRow';
 import { notFound } from 'next/navigation';
+import { SITE_URL, buildBreadcrumbSchema } from '@/lib/seoCatalog';
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
   const supabase = await createClient();
-  const { data: series } = await supabase.from('series').select('title, description').eq('id', id).single();
+  const { data: series } = await supabase.from('series').select('title, description, thumbnail_url, release_year').eq('id', id).single();
   
   if (!series) return { title: 'Series Not Found' };
+
+  const title = `${series.title} Translated in Luganda | Watch Series Online — FlixOn`;
+  const description = series.description?.slice(0, 155) || `Watch all episodes of ${series.title} translated in Luganda on FlixOn Uganda.`;
   
   return {
-    title: `${series.title} — Flixon`,
-    description: series.description,
+    title,
+    description,
+    keywords: [`${series.title} Luganda`, `${series.title} translated`, 'luganda translated movie serie', 'vj translated series uganda'],
+    alternates: { canonical: `${SITE_URL}/series/${id}` },
+    openGraph: {
+      title,
+      description,
+      url: `${SITE_URL}/series/${id}`,
+      type: 'video.tv_show',
+      images: series.thumbnail_url ? [{ url: series.thumbnail_url }] : [],
+    },
   };
 }
 
@@ -51,8 +64,27 @@ export default async function SeriesPage({ params }) {
     border: `1px solid ${series.status === 'completed' ? 'rgba(74,222,128,0.3)' : 'rgba(59,130,246,0.3)'}`
   };
 
+  const seriesSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'TVSeries',
+    name: series.title,
+    description: series.description || `Watch ${series.title} translated in Luganda on FlixOn Uganda.`,
+    url: `${SITE_URL}/series/${id}`,
+    image: series.thumbnail_url || undefined,
+    inLanguage: 'Luganda',
+    numberOfEpisodes: episodes?.length || undefined,
+    genre: Array.isArray(series.categories) ? series.categories : undefined,
+  };
+
+  const breadcrumbSchema = buildBreadcrumbSchema([
+    { name: 'Home', url: '/' },
+    { name: 'Series', url: '/series' },
+    { name: series.title, url: `/series/${id}` },
+  ]);
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify([seriesSchema, breadcrumbSchema]) }} />
       <Navbar />
 
       {/* Hero Header */}

@@ -14,42 +14,38 @@ import AlreadyPaidButton from '@/components/AlreadyPaidButton';
 import OfferCountdown from '@/components/OfferCountdown';
 import { parseOfferSettings } from '@/lib/offer';
 import { reconcileRecentPending } from '@/lib/payments';
+import { detectMovieVJ } from '@/lib/seoCatalog';
 
 // Access depends on the logged-in user's subscription: always render fresh.
 export const dynamic = 'force-dynamic';
-
-const VJ_NAMES = ['VJ Junior', 'VJ Emmy', 'VJ Ice P', 'VJ ICE P', 'VJ Jingo', 'VJ Mark', 'VJ Kamil'];
-
-function detectVJ(categories) {
-  if (!Array.isArray(categories)) return null;
-  return VJ_NAMES.find(vj => categories.some(c => c.toLowerCase().includes(vj.toLowerCase().replace('vj ', 'vj')))) || null;
-}
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
   const movie = await getCachedMovieById(id);
 
-  const vjName = detectVJ(movie?.categories);
+  const vjInfo = detectMovieVJ(movie);
+  const vjName = vjInfo?.name || null;
+  const yearTag = movie?.release_year ? ` (${movie.release_year})` : '';
   const plainDesc = movie?.description?.replace(/<[^>]+>/g, '').slice(0, 140) || '';
   const genre = Array.isArray(movie?.categories) ? movie.categories.filter(c => !c.toLowerCase().startsWith('vj ')).join(', ') : '';
 
   const movieTitle = vjName
-    ? `${movie.title} Translated by ${vjName} | Translated Movies Uganda`
+    ? `${movie.title}${yearTag} Translated by ${vjName} | Luganda Movies Uganda`
     : movie?.title
-      ? `${movie.title} | Watch Full Movie Online Uganda — FlixOn`
+      ? `${movie.title}${yearTag} | Watch Luganda Translated Movie Online — FlixOn`
       : 'Watch on FlixOn Uganda';
 
   const movieDesc = vjName
-    ? `Watch "${movie.title}" translated by ${vjName} in Luganda on FlixOn Uganda. ${plainDesc ? plainDesc + '. ' : ''}Stream or download ${genre || 'this'} movie with ${vjName}'s Ugandan voice-over. Uganda's #1 VJ movie streaming platform.`
+    ? `Watch "${movie.title}" translated by ${vjName} in Luganda on FlixOn Uganda. ${plainDesc ? plainDesc + '. ' : ''}Stream or download ${genre || 'this'} film with ${vjName}'s voice-over.`
     : movie?.title
-      ? `Watch "${movie.title}" online on FlixOn Uganda. ${plainDesc ? plainDesc + '. ' : ''}Stream ${genre || ''} movies in Luganda with top Ugandan VJ translations. Stream or download anytime.`
+      ? `Watch "${movie.title}" online on FlixOn Uganda. ${plainDesc ? plainDesc + '. ' : ''}Stream ${genre || ''} Luganda translated movies online or download.`
       : 'Watch on FlixOn Uganda';
 
   const keywords = vjName
-    ? [`${movie.title} ${vjName}`, `${movie.title} Luganda`, `${movie.title} translated Uganda`, `${vjName} movies`, `filimu enjogerere`, `download ${movie.title}`, `${movie.title} Uganda`, `VJ translated movies Uganda`, `Luganda movies online`]
+    ? [`${movie.title} ${vjName}`, `${movie.title} Luganda`, `${movie.title} translated`, `${vjName} movies`, `filimu enjogerere`, `download ${movie.title}`, `${movie.title} Uganda`, 'VJ translated movies Uganda']
     : [
-        `${movie?.title} Uganda`, `watch ${movie?.title} online`, `${movie?.title} stream`,
-        'Uganda movies online', 'FlixOn Uganda', 'watch movies online Uganda',
+        `${movie?.title} Uganda`, `watch ${movie?.title} online`, `${movie?.title} Luganda`,
+        'Uganda movies online', 'FlixOn Uganda', 'translated movies in luganda',
       ];
 
   return {
@@ -208,8 +204,12 @@ export default async function MoviePage({ params }) {
     : { background: 'rgba(229,9,20,0.2)', color: '#ff6b6b', border: '1px solid rgba(229,9,20,0.35)' };
 
   const castList = Array.isArray(movie.cast_list) ? movie.cast_list : [];
+  const actorNames = castList.length > 0
+    ? castList.map(p => p.name).filter(Boolean)
+    : (typeof movie.actors === 'string' ? movie.actors.split(',').map(s => s.trim()).filter(Boolean) : []);
 
-  const vjName = detectVJ(movie.categories);
+  const vjInfo = detectMovieVJ(movie);
+  const vjName = vjInfo?.name || null;
   const baseUrl = 'https://flixon.net';
   const movieUrl = `${baseUrl}/movie/${movie.id}`;
   const plainDescForSchema = movie.description?.replace(/<[^>]+>/g, '').slice(0, 500) || `Watch ${movie.title} on FlixOn Uganda.`;
@@ -224,12 +224,12 @@ export default async function MoviePage({ params }) {
       ? `${movie.title} translated by ${vjName} in Luganda. ${plainDescForSchema}`
       : plainDescForSchema,
     'image': movie.thumbnail_url || undefined,
-    'datePublished': movie.release_date || undefined,
-    'inLanguage': vjName ? 'Luganda' : (movie.language || 'en'),
+    'datePublished': movie.release_year ? `${movie.release_year}-01-01` : (movie.created_at ? new Date(movie.created_at).toISOString().split('T')[0] : undefined),
+    'inLanguage': vjName ? 'Luganda' : (movie.language || 'en-UG'),
     'genre': cats.filter(c => !c.toLowerCase().startsWith('vj ')),
     'contentRating': movie.content_rating || undefined,
     'director': movie.director ? { '@type': 'Person', 'name': movie.director } : undefined,
-    'actor': castList.slice(0, 5).map(p => ({ '@type': 'Person', 'name': p.name })),
+    'actor': actorNames.slice(0, 6).map(name => ({ '@type': 'Person', 'name': name })),
     ...(avgRating && ratingCount > 2 ? {
       'aggregateRating': {
         '@type': 'AggregateRating',
@@ -241,8 +241,8 @@ export default async function MoviePage({ params }) {
     } : {}),
     'offers': {
       '@type': 'Offer',
-      'category': 'subscription',
-      'url': `${baseUrl}/checkout`,
+      'category': isFreeMovie ? 'free' : 'subscription',
+      'url': isFreeMovie ? movieUrl : `${baseUrl}/checkout`,
       'availableAtOrFrom': { '@type': 'Place', 'name': 'Uganda' },
     },
     'potentialAction': {
@@ -252,10 +252,10 @@ export default async function MoviePage({ params }) {
   };
 
   // VideoObject JSON-LD Schema — makes thumbnail appear in Google Search
-  const videoSchema = actualVideoUrl ? {
+  const videoSchema = (actualVideoUrl || isIframe) ? {
     '@context': 'https://schema.org',
     '@type': 'VideoObject',
-    'name': vjName ? `${movie.title} — ${vjName} Translated (Luganda)` : movie.title,
+    'name': vjName ? `${movie.title} — ${vjName} Translated (Luganda)` : `${movie.title} — Luganda Translated Movie`,
     'description': vjName
       ? `Watch ${movie.title} translated by ${vjName} in Luganda on FlixOn Uganda.`
       : `Watch ${movie.title} on FlixOn Uganda.`,
@@ -280,8 +280,8 @@ export default async function MoviePage({ params }) {
     '@type': 'BreadcrumbList',
     'itemListElement': [
       { '@type': 'ListItem', 'position': 1, 'name': 'Home', 'item': baseUrl },
-      ...(cats[0] ? [{ '@type': 'ListItem', 'position': 2, 'name': cats[0], 'item': `${baseUrl}/category/${encodeURIComponent(cats[0])}` }] : []),
-      { '@type': 'ListItem', 'position': cats[0] ? 3 : 2, 'name': movie.title, 'item': movieUrl },
+      ...(vjInfo ? [{ '@type': 'ListItem', 'position': 2, 'name': vjInfo.name, 'item': `${baseUrl}/vj/${vjInfo.slug}` }] : cats[0] ? [{ '@type': 'ListItem', 'position': 2, 'name': cats[0], 'item': `${baseUrl}/category/${encodeURIComponent(cats[0])}` }] : []),
+      { '@type': 'ListItem', 'position': (vjInfo || cats[0]) ? 3 : 2, 'name': movie.title, 'item': movieUrl },
     ],
   };
 
@@ -420,7 +420,11 @@ export default async function MoviePage({ params }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
               <h1 style={{ fontSize: 'clamp(22px, 4vw, 40px)', fontWeight: '900', margin: 0, letterSpacing: '-0.5px', lineHeight: 1.1 }}>
                 {movie.title}
-                {vjName && <span style={{ display: 'block', fontSize: 'clamp(13px, 2vw, 16px)', fontWeight: '600', color: 'var(--acc)', marginTop: '4px', letterSpacing: '0' }}>Translated by {vjName} (Luganda)</span>}
+                {vjInfo && (
+                  <Link href={`/vj/${vjInfo.slug}`} style={{ display: 'block', fontSize: 'clamp(13px, 2vw, 16px)', fontWeight: '700', color: 'var(--acc)', marginTop: '4px', letterSpacing: '0', textDecoration: 'none' }}>
+                    Translated by {vjInfo.name} (Luganda) →
+                  </Link>
+                )}
               </h1>
               <span style={{ fontSize: '11px', fontWeight: '700', letterSpacing: '0.8px', textTransform: 'uppercase', padding: '4px 10px', borderRadius: '6px', flexShrink: 0, ...typeBadgeStyle }}>
                 {typeLabel}
@@ -452,9 +456,9 @@ export default async function MoviePage({ params }) {
               {movie.language && (
                 <span style={{ color: 'var(--text3)', fontSize: '13px' }}>🌐 {movie.language}</span>
               )}
-              {movie.release_date && (
+              {(movie.release_year || movie.release_date) && (
                 <span style={{ color: 'var(--text3)', fontSize: '13px' }}>
-                  📅 {new Date(movie.release_date).getFullYear()}
+                  📅 {movie.release_year || new Date(movie.release_date).getFullYear()}
                 </span>
               )}
             </div>

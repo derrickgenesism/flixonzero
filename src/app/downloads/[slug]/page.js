@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/utils/supabase/admin';
 import PublicDownloadsClient from '../PublicDownloadsClient';
+import { SITE_URL, buildBreadcrumbSchema } from '@/lib/seoCatalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,7 @@ export async function generateMetadata({ params }) {
     .eq('setting_key', 'shared_apps_list')
     .maybeSingle();
 
-  let appName = 'Premium Android App';
+  let appName = 'Free Translated Movies App';
   if (setting?.setting_value) {
     try {
       const apps = JSON.parse(setting.setting_value);
@@ -22,8 +23,10 @@ export async function generateMetadata({ params }) {
   }
 
   return {
-    title: `Download ${appName} — Fast Direct APK Download | FlixOn`,
-    description: `Download ${appName} verified clean APK with fast direct download, plus stream free Luganda translated movies by VJ Junior, VJ Emmy, VJ Ice P on FlixOn.`
+    title: `Download ${appName} APK (2026) — Free Translated Movies App | FlixOn`,
+    description: `Download ${appName} clean Android APK with fast direct download, plus watch free Luganda translated movies by VJ Junior, VJ Emmy & VJ Ice P on FlixOn Uganda.`,
+    keywords: [`${appName} apk`, `${appName} download`, 'free translated movies app apk', 'vj luganda translated movies app'],
+    alternates: { canonical: `${SITE_URL}/downloads/${slug}` },
   };
 }
 
@@ -70,12 +73,20 @@ export default async function DownloadSlugPage({ params }) {
   });
 
   const displayMovies = Array.from(movieMap.values()).slice(0, 8);
+  const breadcrumbSchema = buildBreadcrumbSchema([
+    { name: 'Home', url: '/' },
+    { name: 'Downloads', url: '/downloads' },
+    { name: slug, url: `/downloads/${slug}` },
+  ]);
 
   return (
-    <PublicDownloadsClient 
-      apps={activeApps} 
-      movies={displayMovies} 
-      initialAppKey={slug} 
-    />
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />
+      <PublicDownloadsClient 
+        apps={activeApps} 
+        movies={displayMovies} 
+        initialAppKey={slug} 
+      />
+    </>
   );
 }

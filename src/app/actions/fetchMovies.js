@@ -2,6 +2,7 @@
 
 import { createClient } from '@/utils/supabase/server';
 import { getCachedMovies } from '@/lib/cache';
+import { findVjHubBySlug, filterMoviesByVj } from '@/lib/seoCatalog';
 
 const PAGE_SIZE = 24;
 
@@ -10,6 +11,17 @@ export async function fetchMoviesPage(category, page = 0, pageSize = PAGE_SIZE) 
   const from = page * pageSize;
   const to = from + pageSize - 1;
 
+  // VJ Translator match — searches across BOTH categories and titles case-insensitively
+  const vjHub = category ? findVjHubBySlug(category) : null;
+  if (vjHub) {
+    const all = await getCachedMovies();
+    const matched = filterMoviesByVj(all, vjHub);
+    return {
+      movies: matched.slice(from, to + 1),
+      total: matched.length,
+    };
+  }
+
   let query = supabase
     .from('movies')
     .select('id, title, description, thumbnail_url, type, categories, release_year, created_at, actors, series_id, season_number, episode_number', { count: 'exact' })
@@ -17,6 +29,13 @@ export async function fetchMoviesPage(category, page = 0, pageSize = PAGE_SIZE) 
 
   if (!category || category === 'All') {
     query = query.order('created_at', { ascending: false });
+  } else if (category === 'Latest 2026') {
+    const all = await getCachedMovies();
+    const y2026 = all.filter(m => Number(m.release_year) === 2026 || /\b2026\b/.test(m.title || ''));
+    return {
+      movies: y2026.slice(from, to + 1),
+      total: y2026.length,
+    };
   } else if (category === 'New Arrivals') {
     const all = await getCachedMovies();
     const now = Date.now();

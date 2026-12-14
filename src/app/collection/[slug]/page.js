@@ -3,15 +3,25 @@ import Navbar from '@/components/Navbar';
 import PaginatedMovieGrid from '@/components/PaginatedMovieGrid';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { SITE_URL, buildBreadcrumbSchema, buildItemListSchema } from '@/lib/seoCatalog';
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
   const supabase = await createClient();
   const { data: col } = await supabase.from('collections').select('name, description').eq('slug', slug).single();
   if (!col) return { title: 'Collection — Flixon' };
+  const title = `${col.name} — Luganda Translated Movies | FlixOn Uganda`;
+  const description = col.description || `Stream ${col.name} Luganda translated movies on FlixOn Uganda.`;
   return {
-    title: `${col.name} — Flixon`,
-    description: col.description || `A curated collection on Flixon`
+    title,
+    description,
+    alternates: { canonical: `${SITE_URL}/collection/${slug}` },
+    openGraph: {
+      title,
+      description,
+      url: `${SITE_URL}/collection/${slug}`,
+      type: 'website',
+    },
   };
 }
 
@@ -36,8 +46,23 @@ export default async function CollectionPage({ params }) {
 
   const movies = (items || []).map(i => i.movies).filter(Boolean);
 
+  const schemas = [
+    buildBreadcrumbSchema([
+      { name: 'Home', url: '/' },
+      { name: collection.name, url: `/collection/${slug}` },
+    ]),
+    buildItemListSchema({
+      name: collection.name,
+      description: collection.description || `Curated Luganda translated movie collection on FlixOn Uganda.`,
+      url: `/collection/${slug}`,
+      movies,
+      total: movies.length,
+    }),
+  ];
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schemas) }} />
       <Navbar />
       <main style={{ paddingTop: '88px', maxWidth: '1200px', margin: '0 auto', padding: '88px 40px 60px' }}>
         {/* Header */}

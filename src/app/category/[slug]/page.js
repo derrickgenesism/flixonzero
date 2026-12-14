@@ -6,6 +6,7 @@ import Link from 'next/link';
 import FreeMoviesHero from '@/components/FreeMoviesHero';
 import { getCachedSettings } from '@/lib/cache';
 import { parseOfferSettings } from '@/lib/offer';
+import { findVjHubBySlug, buildBreadcrumbSchema, buildFaqSchema } from '@/lib/seoCatalog';
 
 // VJ translator names
 const VJ_NAMES = ['VJ Junior', 'VJ Emmy', 'VJ Ice P', 'VJ ICE P', 'VJ Jingo', 'VJ Mark', 'VJ Kamil'];
@@ -71,23 +72,50 @@ export default async function CategoryPage({ params, searchParams }) {
     freeHero = <FreeMoviesHero total={total} offer={parseOfferSettings(settings)} showUpsell={!subscribed} titleTag="h2" />;
   }
 
-  // Build JSON-LD ItemList for Google
-  const baseUrl = 'https://flixon.net';
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'ItemList',
-    'name': `${name} Translated Movies`,
-    'description': `Movies translated by ${name} in Luganda, available on FlixOn Uganda.`,
-    'url': `${baseUrl}/category/${slug}`,
-    'numberOfItems': total,
-    'itemListElement': movies.slice(0, 20).map((movie, index) => ({
-      '@type': 'ListItem',
-      'position': index + 1,
-      'url': `${baseUrl}/movie/${movie.id}`,
-      'name': movie.title,
-      'image': movie.thumbnail_url || undefined,
-    })),
-  };
+  const vjHub = findVjHubBySlug(name);
+  const canonicalUrl = vjHub
+    ? `${baseUrl}/vj/${vjHub.slug}`
+    : `${baseUrl}/category/${encodeURIComponent(name)}`;
+
+  const categoryFaqs = [
+    {
+      q: `Where can I download ${name} translated movies?`,
+      a: `You can download and watch all the latest movies translated by ${name} directly on FlixOn Uganda. We offer fast mobile downloads and HD streaming.`,
+    },
+    {
+      q: `Are these ${name} movies dubbed in Luganda?`,
+      a: `Yes, all our translated movies feature top Ugandan VJs providing high-quality Luganda voice-overs for the best viewing experience.`,
+    },
+  ];
+
+  // Build JSON-LD CollectionPage + ItemList + Breadcrumb + FAQPage for Google
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      'name': `${name} Translated Movies (2026)`,
+      'description': `Movies translated by ${name} in Luganda, available on FlixOn Uganda.`,
+      'url': canonicalUrl,
+      'inLanguage': 'en-UG',
+      'mainEntity': {
+        '@type': 'ItemList',
+        'name': `${name} Translated Movies`,
+        'numberOfItems': total,
+        'itemListElement': movies.slice(0, 20).map((movie, index) => ({
+          '@type': 'ListItem',
+          'position': index + 1,
+          'url': `${baseUrl}/movie/${movie.id}`,
+          'name': movie.title,
+          'image': movie.thumbnail_url || undefined,
+        })),
+      },
+    },
+    buildBreadcrumbSchema([
+      { name: 'Home', url: '/' },
+      { name: name, url: canonicalUrl },
+    ]),
+    buildFaqSchema(categoryFaqs),
+  ].filter(Boolean);
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>

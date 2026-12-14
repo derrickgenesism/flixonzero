@@ -64,7 +64,7 @@ export default function HeroSlider({ movies, appDownloadUrl }) {
                 ))}
               </div>
 
-              <h1 className="flx-hero__title">{movie.title}</h1>
+              <h2 className="flx-hero__title">{movie.title}</h2>
 
               <p className="flx-hero__desc">
                 {movie.description || 'Watch premium movies and series exclusively on Flixon. Subscribe now for unlimited access.'}
