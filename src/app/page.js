@@ -251,20 +251,28 @@ export default async function Home({ searchParams }) {
             )}
 
             {isSectionEnabled('Trending') && trending.length > 0 && (
-              <MovieRow title="Trending" movies={trending} href="/?category=Trending" />
+              <MovieRow title="Trending" movies={trending} href="/category/New" />
             )}
 
             {isSectionEnabled('New Arrivals') && newArrivals.length > 0 && (
-              <MovieRow title="New Arrivals" movies={newArrivals} href="/?category=New Arrivals" />
+              <MovieRow title="New Arrivals" movies={newArrivals} href="/category/New" />
             )}
 
             {isSectionEnabled('Latest 2026') && latest2026.length > 0 && (
-              <MovieRow title="Latest 2026" movies={latest2026} href="/?category=Latest%202026" />
+              <MovieRow title="Latest 2026" movies={latest2026} href="/translated-movies/new-translated-movies-2026" />
             )}
 
             {isSectionEnabled('Free') && freeMovies.length > 0 && (
-              <MovieRow title="Free to Watch" movies={freeMovies} href="/?category=Free" accentColor="#4ade80" />
+              <MovieRow title="Free to Watch" movies={freeMovies} href="/translated-movies/free-translated-movies" accentColor="#4ade80" />
             )}
+
+            {/* Top Ugandan VJ Rows directly on Homepage SSR (mirrors high-ranking #1-2 competitor link density) */}
+            {VJ_HUBS.slice(0, 3).map(vj => {
+              if (dynamicCategories.some(dc => dc.toLowerCase() === vj.name.toLowerCase())) return null;
+              const vjMovies = safeMovies.filter(m => !m.is_coming_soon && vj.pattern.test(`${m.title || ''} ${Array.isArray(m.categories) ? m.categories.join(' ') : ''}`)).slice(0, 15);
+              if (vjMovies.length === 0) return null;
+              return <MovieRow key={vj.slug} title={`${vj.name} Translated Movies`} movies={vjMovies} href={`/vj/${vj.slug}`} />;
+            })}
 
             {dynamicCategories.map(cat => {
               if (cat === 'All Movies') {
@@ -281,15 +289,15 @@ export default async function Home({ searchParams }) {
               }
               const catMovies = safeMovies.filter(m => m.categories?.includes(cat) && !m.is_coming_soon).slice(0, 15);
               if (catMovies.length === 0) return null;
-              return <MovieRow key={cat} title={cat} movies={catMovies} href={`/?category=${encodeURIComponent(cat)}`} />;
+              return <MovieRow key={cat} title={cat} movies={catMovies} href={`/category/${encodeURIComponent(cat)}`} />;
             })}
 
             {isSectionEnabled('Top Rated') && topRated.length > 0 && (
-              <MovieRow title="Top Rated" movies={topRated} href="/?category=Top%20Rated" />
+              <MovieRow title="Top Rated" movies={topRated} href="/translated-movies/best-translated-movies" />
             )}
 
             {isSectionEnabled('Premium Exclusives') && premium.length > 0 && (
-              <MovieRow title="Premium Exclusives" movies={premium} href="/?category=Premium%20Exclusives" />
+              <MovieRow title="Premium Exclusives" movies={premium} href="/movies" />
             )}
 
             {isSectionEnabled('Popular Series') && series.length > 0 && (

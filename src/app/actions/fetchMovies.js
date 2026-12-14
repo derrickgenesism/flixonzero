@@ -29,12 +29,20 @@ export async function fetchMoviesPage(category, page = 0, pageSize = PAGE_SIZE) 
 
   if (!category || category === 'All') {
     query = query.order('created_at', { ascending: false });
-  } else if (category === 'Latest 2026') {
+  } else if (category === 'Latest 2026' || category.toLowerCase() === 'new') {
     const all = await getCachedMovies();
-    const y2026 = all.filter(m => Number(m.release_year) === 2026 || /\b2026\b/.test(m.title || ''));
+    const sorted = [...all].sort((a, b) => {
+      const aTagged = a.categories?.some(c => String(c).toLowerCase() === 'new') || Number(a.release_year) === 2026 ? 1 : 0;
+      const bTagged = b.categories?.some(c => String(c).toLowerCase() === 'new') || Number(b.release_year) === 2026 ? 1 : 0;
+      if (bTagged !== aTagged) return bTagged - aTagged;
+      return (b.created_at ? new Date(b.created_at).getTime() : 0) - (a.created_at ? new Date(a.created_at).getTime() : 0);
+    });
+    const list = category === 'Latest 2026'
+      ? sorted.filter(m => Number(m.release_year) === 2026 || /\b2026\b/.test(m.title || ''))
+      : sorted;
     return {
-      movies: y2026.slice(from, to + 1),
-      total: y2026.length,
+      movies: list.slice(from, to + 1),
+      total: list.length,
     };
   } else if (category === 'New Arrivals') {
     const all = await getCachedMovies();

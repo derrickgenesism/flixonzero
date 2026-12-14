@@ -11,7 +11,7 @@ export const VJ_HUBS = [
     name: 'VJ Junior',
     categorySlug: 'VJ Junior',
     aliases: ['VJ Junior', 'Marya VJ Junior'],
-    pattern: /\bvj\s*junior\b/i,
+    pattern: /\bvj[\s._-]*junior\b/i,
     metaTitle: 'VJ Junior Translated Movies 2026 | New Luganda Dubbed Films — FlixOn',
     metaDescription: 'Watch and download the newest movies translated in Luganda by VJ Junior (2026). Stream VJ Junior action, romance, high school & horror films online on FlixOn Uganda.',
     h1: 'New Translated Movies by VJ Junior (2026)',
@@ -80,7 +80,7 @@ export const VJ_HUBS = [
     name: 'VJ Emmy',
     categorySlug: 'VJ Emmy',
     aliases: ['VJ Emmy', 'Vj Emmy'],
-    pattern: /\bvj\s*emmy\b/i,
+    pattern: /\bvj[\s._-]*emmy\b/i,
     metaTitle: 'VJ Emmy Translated Movies 2026 | Luganda Comedy & Action — FlixOn',
     metaDescription: 'Stream and download the funniest and best movies translated in Luganda by VJ Emmy (2026). Watch VJ Emmy comedies, action, and drama on FlixOn Uganda.',
     h1: 'VJ Emmy Luganda Translated Movies (2026)',
@@ -103,8 +103,8 @@ export const VJ_HUBS = [
     slug: 'vj-jingo',
     name: 'VJ Jingo',
     categorySlug: 'VJ Jingo',
-    aliases: ['VJ Jingo', 'Vj Jingo'],
-    pattern: /\bvj\s*jingo\b/i,
+    aliases: ['VJ Jingo', 'Vj Jingo', 'Jingo'],
+    pattern: /\bvj[\s._-]*jingo\b/i,
     metaTitle: 'VJ Jingo Translated Movies 2026 | Luganda Dubbed Films — FlixOn',
     metaDescription: 'Watch Luganda translated movies by VJ Jingo on FlixOn Uganda. Stream intense thrillers, martial arts, and Hollywood hits dubbed by VJ Jingo.',
     h1: 'VJ Jingo Luganda Translated Movies',
@@ -142,8 +142,8 @@ export const VJ_HUBS = [
     slug: 'vj-ulio',
     name: 'VJ Ulio',
     categorySlug: 'VJ Ulio',
-    aliases: ['VJ Ulio', 'Vj Ulio'],
-    pattern: /\bvj\s*ulio\b/i,
+    aliases: ['VJ Ulio', 'Vj Ulio', 'VJ.ULIO'],
+    pattern: /\bvj[\s._-]*ulio\b/i,
     metaTitle: 'VJ Ulio Translated Movies 2026 | Luganda Dubbed Films — FlixOn',
     metaDescription: 'Watch and download movies translated in Luganda by VJ Ulio on FlixOn Uganda.',
     h1: 'VJ Ulio Luganda Translated Movies',
@@ -208,12 +208,38 @@ export const VJ_HUBS = [
     name: 'VJ Kevin',
     categorySlug: 'VJ kevin',
     aliases: ['VJ Kevin', 'VJ kevin'],
-    pattern: /\bvj\s*kevin\b/i,
+    pattern: /\bvj[\s._-]*kevin\b/i,
     metaTitle: 'VJ Kevin Translated Movies 2026 | Luganda Movies — FlixOn Uganda',
     metaDescription: 'Watch Luganda translated movies by VJ Kevin on FlixOn Uganda.',
     h1: 'VJ Kevin Luganda Translated Movies',
     subtitle: 'Stream movies translated in Luganda by VJ Kevin.',
     keywords: ['vj kevin movies', 'vj kevin translated movies'],
+    faqs: [],
+  },
+  {
+    slug: 'vj-cb',
+    name: 'VJ C.B',
+    categorySlug: 'VJ C.B',
+    aliases: ['VJ C.B', 'VJ CB'],
+    pattern: /\bvj[\s._-]*(?:c\.?b)\b/i,
+    metaTitle: 'VJ C.B Translated Movies 2026 | Luganda Dubbed Films — FlixOn Uganda',
+    metaDescription: 'Watch and download Luganda translated movies by VJ C.B on FlixOn Uganda.',
+    h1: 'VJ C.B Luganda Translated Movies',
+    subtitle: 'Stream family, adventure, fantasy, and action movies translated in Luganda by VJ C.B.',
+    keywords: ['vj c.b movies', 'vj cb translated movies', 'luganda movies vj cb'],
+    faqs: [],
+  },
+  {
+    slug: 'vj-jovan',
+    name: 'VJ Jovan',
+    categorySlug: 'VJ Jovan',
+    aliases: ['VJ Jovan', 'Vj Jovan'],
+    pattern: /\bvj[\s._-]*jovan\b/i,
+    metaTitle: 'VJ Jovan Translated Movies 2026 | Luganda Dubbed Films — FlixOn Uganda',
+    metaDescription: 'Watch Luganda translated action & thriller movies by VJ Jovan on FlixOn Uganda.',
+    h1: 'VJ Jovan Luganda Translated Movies',
+    subtitle: 'Stream action and thriller films translated in Luganda by VJ Jovan.',
+    keywords: ['vj jovan movies', 'vj jovan translated movies'],
     faqs: [],
   },
 ];
@@ -250,16 +276,56 @@ export function detectMovieVJ(movie) {
       return { name: vj.name, slug: vj.slug, categorySlug: vj.categorySlug };
     }
   }
-  const generic = txt.match(/\b(vj\s+[a-z0-9]+)\b/i);
+  const generic = txt.match(/\b(vj[\s._-]+[a-z0-9]+(?:\.[a-z0-9]+)?)\b/i);
   if (generic?.[1]) {
-    const cleanName = generic[1].replace(/\s+/g, ' ').trim();
+    const cleanName = generic[1].replace(/[\s_]+/g, ' ').replace(/^vj\./i, 'VJ ').trim();
     return {
       name: cleanName,
-      slug: cleanName.toLowerCase().replace(/\s+/g, '-'),
+      slug: cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
       categorySlug: cleanName,
     };
   }
   return null;
+}
+
+/**
+ * Fuzzy-matches a legacy WordPress URL slug (e.g. `badland-hunters-vj-junior`
+ * or `the-gods-must-be-crazy-2-vj-jingo-1989`) against live catalog movies.
+ */
+export function findMovieByLegacySlug(movies, rawSlug) {
+  if (!Array.isArray(movies) || !rawSlug) return null;
+  const stopWords = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'to', 'by', 'part', 'pt', '1', '2', '3', '2024', '2025', '2026', '1080p', 'hd']);
+  const tokens = decodeURIComponent(String(rawSlug))
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(t => t.length >= 2 && !stopWords.has(t));
+
+  if (tokens.length === 0) return null;
+
+  let best = null;
+  let bestScore = 0;
+
+  for (const m of movies) {
+    const titleNorm = `${m.title || ''} ${Array.isArray(m.categories) ? m.categories.join(' ') : ''}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ');
+    let hits = 0;
+    for (const tok of tokens) {
+      if (titleNorm.includes(tok)) hits++;
+    }
+    const score = hits / tokens.length;
+    if (hits >= 2 && score > bestScore) {
+      bestScore = score;
+      best = m;
+    } else if (tokens.length === 1 && hits === 1 && bestScore < 0.9) {
+      bestScore = 0.85;
+      best = m;
+    }
+  }
+
+  return bestScore >= 0.45 ? best : null;
 }
 
 export function findVjHubBySlug(slug) {

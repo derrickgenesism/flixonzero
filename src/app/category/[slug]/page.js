@@ -22,21 +22,28 @@ function getCanonicalVJName(slug) {
 export async function generateMetadata({ params }) {
   const { slug } = await params;
   const name = decodeURIComponent(slug);
-  const isVJ = isVJCategory(name);
+  const isVJ = isVJCategory(name) || !!findVjHubBySlug(name);
+  const isNew = name.toLowerCase() === 'new';
 
-  const title = isVJ
+  const title = isNew
+    ? 'New Translated Movies 2026 (Luganda) | Latest VJ Films — FlixOn Uganda'
+    : isVJ
     ? `Latest ${name} Luganda Translated Movies (2026) | Translated Movies Uganda`
-    : `${name} Luganda Translated Movies | Translated Movies Uganda`;
+    : `${name} Luganda Translated Movies (2026) | Translated Movies Uganda`;
 
-  const description = isVJ
-    ? `Download or watch the latest movies translated by ${name} in Luganda. Stream the best ${name} action movies online in Uganda today on FlixOn.`
+  const description = isNew
+    ? 'Watch and download the newest 2026 Luganda translated movies by VJ Junior, VJ Ice P, VJ Emmy & VJ Jingo on FlixOn Uganda.'
+    : isVJ
+    ? `Download or watch the latest movies translated by ${name} in Luganda. Stream the best ${name} action, romance & horror movies online in Uganda today on FlixOn.`
     : `Browse the best ${name} translated movies on FlixOn Uganda. Stream ${name} movies dubbed in Luganda by top Ugandan VJ translators. Watch online or download.`;
 
-  const keywords = [
-    `${name} translated movies`, `${name} filimu enjogerere`, 'filimu enjogerere',
-    `${name} Luganda movies`, `download ${name} movies`, `watch ${name} translated movies`,
-    `latest ${name} movies 2026`, 'VJ translated movies Uganda', 'Luganda movies online'
-  ];
+  const keywords = isNew
+    ? ['new translated movies 2026', 'new translated movies', 'latest luganda movies 2026', 'new movies translated in luganda', 'vj junior 2026']
+    : [
+        `${name} translated movies`, `${name} filimu enjogerere`, 'filimu enjogerere',
+        `${name} Luganda movies`, `download ${name} movies`, `watch ${name} translated movies`,
+        `latest ${name} movies 2026`, 'VJ translated movies Uganda', 'Luganda movies online'
+      ];
 
   return {
     title,
@@ -44,7 +51,7 @@ export async function generateMetadata({ params }) {
     keywords,
     openGraph: { title, description, type: 'website', siteName: 'FlixOn Uganda' },
     twitter: { card: 'summary_large_image', title, description },
-    alternates: { canonical: `https://flixon.net/category/${slug}` },
+    alternates: { canonical: `https://flixon.net/category/${encodeURIComponent(name)}` },
   };
 }
 
@@ -72,10 +79,7 @@ export default async function CategoryPage({ params, searchParams }) {
     freeHero = <FreeMoviesHero total={total} offer={parseOfferSettings(settings)} showUpsell={!subscribed} titleTag="h2" />;
   }
 
-  const vjHub = findVjHubBySlug(name);
-  const canonicalUrl = vjHub
-    ? `${baseUrl}/vj/${vjHub.slug}`
-    : `${baseUrl}/category/${encodeURIComponent(name)}`;
+  const canonicalUrl = `${baseUrl}/category/${encodeURIComponent(name)}`;
 
   const categoryFaqs = [
     {

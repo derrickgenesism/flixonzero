@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { firstCleanCategory } from '@/utils/categories';
+import { detectMovieVJ } from '@/lib/seoCatalog';
 
 export default function MovieCard({ id, title, type, thumbnail_url, categories, is_series }) {
   const thumb = thumbnail_url || 'https://via.placeholder.com/360x540/1a1a1a/444?text=No+Image';
@@ -15,15 +16,22 @@ export default function MovieCard({ id, title, type, thumbnail_url, categories, 
     : 'gms-card-badge--premium';
 
   const firstCat = firstCleanCategory(categories);
+  const vjInfo = detectMovieVJ({ title, categories });
   const href = is_series ? `/series/${id}` : `/movie/${id}`;
+  const altText = vjInfo
+    ? `Watch ${title} translated by ${vjInfo.name} in Luganda on FlixOn`
+    : `Watch ${title} Luganda translated movie on FlixOn Uganda`;
+  const subLabel = vjInfo && firstCat && !firstCat.toLowerCase().includes(vjInfo.name.toLowerCase())
+    ? `${vjInfo.name} · ${firstCat}`
+    : (vjInfo?.name || firstCat);
 
   return (
     <div className="gms-card">
-      <Link href={href} className="gms-card-link">
+      <Link href={href} className="gms-card-link" title={altText}>
         <div className="gms-card-thumb">
           <Image
             src={thumb}
-            alt={title}
+            alt={altText}
             fill
             sizes="(max-width: 600px) 50vw, (max-width: 1024px) 33vw, 20vw"
             style={{ objectFit: 'cover' }}
@@ -48,9 +56,9 @@ export default function MovieCard({ id, title, type, thumbnail_url, categories, 
 
         <div className="gms-card-info">
           <h3 className="gms-card-title">{title}</h3>
-          {firstCat && (
+          {subLabel && (
             <p style={{ margin: '3px 0 0', fontSize: '11px', color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {firstCat}
+              {subLabel}
             </p>
           )}
         </div>

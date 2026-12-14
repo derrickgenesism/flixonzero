@@ -36,6 +36,14 @@ export const metadata = {
     'VJ Mark movies', 'filimu enjogerere', 'luganda translated movies', 'download filimu enjogerere',
     'watch movies Uganda', 'FlixOn Uganda', 'FlixOn movies', 'Uganda movies online',
   ],
+  alternates: {
+    canonical: 'https://flixon.net',
+    languages: {
+      'en-UG': 'https://flixon.net',
+      'lg': 'https://flixon.net',
+      'x-default': 'https://flixon.net',
+    },
+  },
   openGraph: {
     type: 'website',
     siteName: 'FlixOn Uganda',

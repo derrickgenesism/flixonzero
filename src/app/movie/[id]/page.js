@@ -507,8 +507,25 @@ export default async function MoviePage({ params }) {
             <p style={{ fontSize: '15px', lineHeight: '1.75', color: 'var(--text2)', maxWidth: '680px', margin: '0 0 24px' }}>
               {movie.description
                 ? <span dangerouslySetInnerHTML={{ __html: movie.description }} />
-                : 'No description available for this title.'}
+                : `Watch ${movie.title}${vjInfo ? ` translated in Luganda by ${vjInfo.name}` : ''} in HD online or download directly on FlixOn Uganda.`}
             </p>
+
+            {/* Semantic SEO Summary Strip — ensures zero thin-content pages & strengthens VJ/genre internal linking */}
+            <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px', padding: '14px 16px', marginBottom: '20px', maxWidth: '680px', fontSize: '13px', color: 'var(--text3)', lineHeight: '1.65' }}>
+              <strong style={{ color: '#fff', display: 'block', marginBottom: '4px' }}>
+                Stream or Download {movie.title} {vjInfo ? `— ${vjInfo.name} Luganda` : 'in Luganda'}
+              </strong>
+              <span>
+                {vjInfo ? (
+                  <>Translated into Luganda by <Link href={`/vj/${vjInfo.slug}`} style={{ color: 'var(--acc)', fontWeight: '700' }}>{vjInfo.name}</Link>. </>
+                ) : (
+                  <>Available on <Link href="/translated-movies" style={{ color: 'var(--acc)', fontWeight: '700' }}>FlixOn Luganda Translated Movies</Link>. </>
+                )}
+                {cats.length > 0 && <>Genres: {cats.filter(c => !c.toLowerCase().startsWith('vj')).slice(0, 3).join(', ')}. </>}
+                {actorNames.length > 0 && <>Starring: {actorNames.slice(0, 4).join(', ')}. </>}
+                Watch online in HD or download via the <Link href="/downloads" style={{ color: '#fff', textDecoration: 'underline' }}>FlixOn App &amp; APK</Link>.
+              </span>
+            </div>
 
 
             {/* Star Rating (logged-in users) */}

@@ -3,7 +3,7 @@ import { SITE_URL, VJ_HUBS, CURATED_TOPIC_HUBS } from '@/lib/seoCatalog';
 
 // Genre category pages — always included in sitemap alongside clean /vj and /translated-movies hubs.
 const GENRE_CATEGORIES = [
-  'Action', 'Adventure', 'Drama', 'Comedy', 'Science Fiction', 'Horror',
+  'New', 'Action', 'Adventure', 'Drama', 'Comedy', 'Science Fiction', 'Horror',
   'Thriller', 'Romance', 'Family', 'Animation', 'Crime', 'Mystery',
   'Biography', 'History', 'Sport', 'War', 'Music', 'Documentary', 'Fantasy',
   'Free to Watch',

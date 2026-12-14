@@ -5,20 +5,24 @@ import { SITE_URL, buildBreadcrumbSchema, buildItemListSchema, buildFaqSchema } 
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-  title: 'Free Translated Movies App APK (2026) & Free Luganda Movies — FlixOn Uganda',
-  description: 'Download clean VJ Luganda translated movies app APK, VidMate, BlackHole & fast video downloaders for Android. Plus watch free Luganda translated movies by VJ Junior & VJ Ice P.',
+  title: 'FlixOn Net APK & App Download (2026 Latest) + Free Luganda Movies',
+  description: 'Download FlixOn Net APK latest version, clean Android video downloader apps, and stream free Luganda translated movies by VJ Junior, VJ Ice P & VJ Emmy.',
   keywords: [
+    'flixon apk',
+    'flixon app',
+    'flixon net apk',
+    'flixon net app',
+    'flixon net apk latest version',
+    'flixon net app download',
     'free translated movies app apk',
     'vj luganda translated movies app',
-    'luganda translated movies apk',
     'free translated movies in luganda',
     'download vj junior movies apk',
-    'FlixOn Uganda APK',
   ],
   alternates: { canonical: `${SITE_URL}/downloads` },
   openGraph: {
-    title: 'Free Translated Movies App APK & Free Luganda Movies — FlixOn Uganda',
-    description: 'Verified clean Android APK downloads & 100% free Luganda translated movies online.',
+    title: 'FlixOn Net APK & App Download (2026) + Free Luganda Movies',
+    description: 'Download the FlixOn app & verified clean Android APKs, plus watch 100% free Luganda translated movies online.',
     url: `${SITE_URL}/downloads`,
     type: 'website',
   },
@@ -73,9 +77,22 @@ export default async function DownloadsPublicPage({ searchParams }) {
   const displayMovies = Array.from(movieMap.values()).slice(0, 8);
 
   const schemas = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'FlixOn Net App & APK (Latest Version 2026)',
+      operatingSystem: 'Android',
+      applicationCategory: 'EntertainmentApplication',
+      url: `${SITE_URL}/downloads`,
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'UGX',
+      },
+    },
     buildBreadcrumbSchema([
       { name: 'Home', url: '/' },
-      { name: 'Free Translated Movies App APK', url: '/downloads' },
+      { name: 'FlixOn Net APK & Free Movies App', url: '/downloads' },
     ]),
     buildItemListSchema({
       name: 'Free Translated Movies & Android APK Downloads — FlixOn',
