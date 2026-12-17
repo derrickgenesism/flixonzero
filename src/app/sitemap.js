@@ -21,7 +21,6 @@ export default async function sitemap() {
     { url: `${baseUrl}/movies`, lastModified: now, changeFrequency: 'daily', priority: 0.90 },
     { url: `${baseUrl}/series`, lastModified: now, changeFrequency: 'daily', priority: 0.85 },
     { url: `${baseUrl}/checkout`, lastModified: now, changeFrequency: 'weekly', priority: 0.85 },
-    { url: `${baseUrl}/search`, lastModified: now, changeFrequency: 'weekly', priority: 0.70 },
   ];
 
   const vjUrls = VJ_HUBS.map(vj => ({

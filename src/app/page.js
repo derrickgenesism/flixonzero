@@ -9,11 +9,12 @@ import MovieRow from '@/components/MovieRow';
 import PaginatedMovieGrid from '@/components/PaginatedMovieGrid';
 import CategoryBar from '@/components/CategoryBar';
 import FreeMoviesHero from '@/components/FreeMoviesHero';
+import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { parseOfferSettings } from '@/lib/offer';
-import { CURATED_TOPIC_HUBS, VJ_HUBS, buildFaqSchema, buildItemListSchema } from '@/lib/seoCatalog';
+import { CURATED_TOPIC_HUBS, VJ_HUBS, findVjHubBySlug, buildFaqSchema, buildItemListSchema } from '@/lib/seoCatalog';
 
-export const metadata = {
+const HOME_METADATA = {
   title: 'FlixOn Uganda — New Luganda Translated Movies 2026 | VJ Junior, VJ Ice P & VJ Emmy',
   description: 'Watch and download the newest Luganda translated movies (2026) online in Uganda. Stream VJ Junior, VJ Ice P, VJ Emmy & VJ Jingo action, romance, high school & horror films on FlixOn.',
   keywords: [
@@ -38,9 +39,36 @@ export const metadata = {
     type: 'website',
   },
   alternates: {
-    canonical: '/',
+    canonical: 'https://flixon.net',
+    languages: {
+      'en-UG': 'https://flixon.net',
+      'lg': 'https://flixon.net',
+      'x-default': 'https://flixon.net',
+    },
   },
 };
+
+export async function generateMetadata({ searchParams }) {
+  const params = await searchParams;
+  const cat = params?.category;
+  if (cat && cat !== 'All') {
+    const vj = findVjHubBySlug(cat);
+    const canonical = vj
+      ? `https://flixon.net/vj/${vj.slug}`
+      : cat === 'Free'
+        ? 'https://flixon.net/translated-movies/free-translated-movies'
+        : cat === 'Latest 2026'
+          ? 'https://flixon.net/translated-movies/new-translated-movies-2026'
+          : `https://flixon.net/category/${encodeURIComponent(cat)}`;
+    return {
+      ...HOME_METADATA,
+      title: `${cat} Luganda Translated Movies (2026) | FlixOn Uganda`,
+      robots: { index: false, follow: true },
+      alternates: { canonical },
+    };
+  }
+  return HOME_METADATA;
+}
 
 // Note: This page reads auth cookies so page-level ISR is not applied.
 // Data-level caching is handled in src/lib/cache.js via unstable_cache
@@ -53,6 +81,9 @@ const POPULAR_CATEGORIES = [
 
 export default async function Home({ searchParams }) {
   const params = await searchParams;
+  if (params?.s) {
+    redirect(`/search?q=${encodeURIComponent(params.s)}`);
+  }
   const category = params?.category;
 
   const supabase = await createClient();
@@ -200,7 +231,7 @@ export default async function Home({ searchParams }) {
   ]);
   const homeItemListSchema = buildItemListSchema({
     name: 'Latest 2026 Luganda Translated Movies — FlixOn Uganda',
-    description: metadata.description,
+    description: HOME_METADATA.description,
     url: '/',
     movies: latest2026.length > 0 ? latest2026 : safeMovies.slice(0, 20),
     total: safeMovies.length,

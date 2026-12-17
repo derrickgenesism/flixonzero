@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = {
   title: 'VPN / Proxy Detected — FlixOn',
   description: 'Please disconnect your VPN or proxy to continue using FlixOn.',
+  robots: { index: false, follow: false },
 };
 
 export default async function VpnBlockedPage({ searchParams }) {

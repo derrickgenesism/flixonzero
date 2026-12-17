@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = {
   title: 'Access Restricted — FlixOn',
   description: 'Access from this IP address has been restricted.',
+  robots: { index: false, follow: false },
 };
 
 export default async function IpBlockedPage() {

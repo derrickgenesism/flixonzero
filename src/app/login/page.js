@@ -5,6 +5,7 @@ import { getCachedSettings } from '@/lib/cache';
 export const metadata = {
   title: 'Sign In — Flixon',
   description: 'Sign in to your Flixon account and start streaming premium movies and series.',
+  robots: { index: false, follow: false },
 };
 
 export default async function LoginPage({ searchParams }) {

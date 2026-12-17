@@ -3,6 +3,7 @@ import { getActiveProfile } from '@/app/profiles/actions';
 import { getCachedMovies, getCachedMovieById, getCachedSettings } from '@/lib/cache';
 import Navbar from '@/components/Navbar';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import MovieRow from '@/components/MovieRow';
 import VideoPlayer from './VideoPlayer';
 import FavoriteButton from '@/components/FavoriteButton';
@@ -76,13 +77,7 @@ export default async function MoviePage({ params }) {
   const movie = await getCachedMovieById(id);
 
   if (!movie) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', background: 'var(--bg)', gap: '20px' }}>
-        <Navbar />
-        <h1 style={{ fontSize: '32px' }}>Movie Not Found</h1>
-        <Link href="/" className="gms-btn gms-btn--primary">← Back to Home</Link>
-      </div>
-    );
+    notFound();
   }
 
   const supabase = await createClient();

@@ -7,7 +7,10 @@ import AffiliateEarnCard from './AffiliateEarnCard';
 import { checkTransactionStatus } from '@/app/checkout/actions';
 import { parseAffiliateSettings } from '@/lib/affiliateCalculations';
 
-export const metadata = { title: 'My Account — Flixon' };
+export const metadata = {
+  title: 'My Account — Flixon',
+  robots: { index: false, follow: false },
+};
 export const dynamic = 'force-dynamic';
 
 export default async function AccountPage() {

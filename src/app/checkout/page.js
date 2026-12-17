@@ -8,8 +8,9 @@ import { OFFER_SETTING_KEYS, parseOfferSettings } from '@/lib/offer';
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-  title: 'Subscribe â€” Flixon',
-  description: 'Choose a Flixon plan and unlock unlimited premium movies and series.',
+  title: 'VIP Pass & Subscription Plans — FlixOn Uganda',
+  description: 'Subscribe to FlixOn Uganda with MTN or Airtel Mobile Money for unlimited HD Luganda translated movies by VJ Junior, VJ Ice P & VJ Emmy.',
+  alternates: { canonical: 'https://flixon.net/checkout' },
 };
 
 import { headers } from 'next/headers';

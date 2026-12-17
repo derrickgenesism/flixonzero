@@ -5,7 +5,10 @@ import SearchInput from '@/components/SearchInput';
 import RequestMovieTrigger from '@/components/RequestMovieTrigger';
 import Link from 'next/link';
 
-export const metadata = { title: 'Search - Flixon' };
+export const metadata = {
+  title: 'Search - Flixon',
+  robots: { index: false, follow: true },
+};
 
 const CATEGORIES = ['Action', 'Comedy', 'Drama', 'Horror', 'Sci-Fi', 'Romance', 'Thriller', 'Adventure', 'Animation', 'Crime', 'Documentary', 'Family', 'Fantasy'];
 const VJS = ['VJ Junior', 'VJ Emmy', 'VJ Ice P', 'VJ Jingo', 'VJ Mark', 'VJ Kamil'];
