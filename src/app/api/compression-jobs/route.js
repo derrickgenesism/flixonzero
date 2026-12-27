@@ -19,19 +19,35 @@ export async function GET() {
     .order('updated_at', { ascending: false })
     .limit(1000);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    return NextResponse.json(
+      { error: error.message },
+      { status: 500, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0' } }
+    );
+  }
 
   const { workerOnline, lastPing, liveStatus, defaultPreset, jobMeta } =
     await readCompressionSettings(adminClient);
 
-  return NextResponse.json({
-    jobs: jobs || [],
-    workerOnline,
-    lastPing,
-    liveStatus,
-    defaultPreset,
-    jobMeta,
-  });
+  return NextResponse.json(
+    {
+      jobs: jobs || [],
+      workerOnline,
+      lastPing,
+      liveStatus,
+      defaultPreset,
+      jobMeta,
+    },
+    {
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+        Pragma: 'no-cache',
+        Expires: '0',
+        'CDN-Cache-Control': 'no-store',
+        'Cloudflare-CDN-Cache-Control': 'no-store',
+      },
+    }
+  );
 }
 
 export async function POST(request) {

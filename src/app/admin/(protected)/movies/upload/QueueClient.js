@@ -20,7 +20,7 @@ export default function QueueClient({ initialJobs }) {
 
   const fetchJobs = useCallback(async () => {
     try {
-      const res = await fetch('/api/compression-jobs');
+      const res = await fetch(`/api/compression-jobs?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       setJobs(data.jobs || []);

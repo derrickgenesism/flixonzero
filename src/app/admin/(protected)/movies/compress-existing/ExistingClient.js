@@ -173,7 +173,7 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
 
   const fetchJobs = useCallback(async () => {
     try {
-      const res = await fetch('/api/compression-jobs', { cache: 'no-store' });
+      const res = await fetch(`/api/compression-jobs?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       setWorkerOnline(Boolean(data.workerOnline));
@@ -316,7 +316,7 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
     if (res.error) {
       alert(res.error);
     } else {
-      fetchJobs();
+      await fetchJobs();
       showToast('success', `⚡ "${key}" queued (${COMPRESSION_PRESETS[selectedPreset]?.shortLabel}). Safe to go offline — VPS will finish it automatically.`);
     }
     setLoadingKey(null);
