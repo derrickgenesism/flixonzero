@@ -10,6 +10,10 @@ const noStore = [
 
 const nextConfig = {
   turbopack: {},
+  experimental: {
+    cpus: 1,
+    workerThreads: false,
+  },
   images: {
     remotePatterns: [
       {
