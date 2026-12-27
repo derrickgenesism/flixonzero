@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { queueExistingJob } from './actions';
+import { COMPRESSION_PRESETS, DEFAULT_COMPRESSION_PRESET } from '@/lib/compressionPresets';
 
 const PAGE_SIZE = 50;
 
@@ -13,7 +14,39 @@ function formatBytes(bytes) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }
 
-function StatusBadge({ status, progress, isTaggedName }) {
+function formatEta(sec) {
+  if (sec === null || sec === undefined) return '';
+  if (sec < 60) return `${sec}s left`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m left` : `${m}m ${s}s left`;
+}
+
+function getStageText(job, liveStatus) {
+  const isLive = liveStatus && liveStatus.jobId === job?.id;
+  if (!isLive) {
+    return job?.progress ? `⚡ Compressing ${job.progress}%` : '📥 Downloading to VPS...';
+  }
+  switch (liveStatus.stage) {
+    case 'downloading':
+      return liveStatus.downloadPct ? `📥 Downloading to VPS (${liveStatus.downloadPct}%)` : '📥 Downloading to VPS...';
+    case 'remuxing':
+      return '⚡ Fast-Start Optimizing (Remux)...';
+    case 'uploading':
+      return liveStatus.uploadPct !== undefined ? `☁️ Uploading compressed (${liveStatus.uploadPct}%)` : '☁️ Uploading to storage...';
+    case 'encoding': {
+      const parts = [`⚡ Compressing ${liveStatus.progress || job.progress || 0}%`];
+      if (liveStatus.fps) parts.push(`${liveStatus.fps} fps`);
+      if (liveStatus.speedX) parts.push(`${liveStatus.speedX}x`);
+      if (liveStatus.etaSec !== null && liveStatus.etaSec !== undefined) parts.push(formatEta(liveStatus.etaSec));
+      return parts.join(' • ');
+    }
+    default:
+      return job?.progress ? `⚡ Compressing ${job.progress}%` : '📥 Starting on VPS...';
+  }
+}
+
+function StatusBadge({ status, progress, isTaggedName, liveStatus, jobId }) {
   const styles = {
     pending:    { bg: 'rgba(255,183,0,0.1)',    border: '#ffb700', color: '#ffb700',  label: '⏳ In Queue' },
     processing: { bg: 'rgba(99,102,241,0.1)',   border: '#6366f1', color: '#818cf8',  label: '⚡ Processing' },
@@ -36,12 +69,21 @@ function StatusBadge({ status, progress, isTaggedName }) {
     return <span style={{ color: 'var(--text3)', fontSize: '12px' }}>🎞️ Raw File</span>;
   }
   if (status === 'processing') {
+    const isLive = liveStatus && liveStatus.jobId === jobId;
+    const stageLabel = isLive && liveStatus.stage === 'uploading'
+      ? `☁️ Uploading ${liveStatus.uploadPct || 0}%`
+      : isLive && liveStatus.stage === 'downloading'
+      ? `📥 Downloading ${liveStatus.downloadPct || 0}%`
+      : progress
+      ? `⚡ Squeezing ${progress}%`
+      : '📥 Downloading to VPS...';
+
     return (
       <span style={{
         background: s.bg, border: `1px solid ${s.border}`, color: s.color,
         padding: '3px 10px', borderRadius: '20px', fontSize: '12px', fontWeight: '600', whiteSpace: 'nowrap'
       }}>
-        {progress ? `⚡ Squeezing ${progress}%` : '📥 Transferring to VPS...'}
+        {stageLabel}
       </span>
     );
   }
@@ -55,31 +97,49 @@ function StatusBadge({ status, progress, isTaggedName }) {
   );
 }
 
-function ProgressBar({ progress, status, workerOnline = true }) {
+function ProgressBar({ job, workerOnline = true, liveStatus }) {
+  const { status, progress, error_message } = job || {};
   if (status === 'pending') {
     return (
-      <span style={{ color: workerOnline ? 'var(--text3)' : '#f59e0b', fontSize: '13px' }}>
-        {workerOnline ? '⏳ In Queue — VPS will process automatically...' : '⏳ Waiting (VPS worker offline — push to start)'}
+      <span style={{ color: workerOnline ? 'var(--text3)' : '#f59e0b', fontSize: '12px' }}>
+        {workerOnline ? '⏳ Queued — VPS will process automatically' : '⏳ Waiting (VPS worker offline)'}
       </span>
     );
   }
-  if (status === 'processing' && (!progress || progress === 0)) {
-    return <span style={{ color: '#818cf8', fontSize: '12px' }}>📥 Transferring video to VPS (High-speed)...</span>;
+  if (status === 'completed') return <span style={{ color: '#46b450', fontSize: '12px' }}>✅ Compression complete!</span>;
+  if (status === 'failed') {
+    return error_message ? (
+      <span style={{ color: '#fca5a5', fontSize: '11px', maxWidth: '220px', display: 'inline-block' }}>
+        {error_message}
+      </span>
+    ) : null;
   }
-  if (status === 'completed') return <span style={{ color: '#46b450', fontSize: '13px' }}>✅ Compression complete!</span>;
-  if (status === 'failed' || status === 'cancelled') return null;
-  
-  const pct = progress || 0;
+  if (status === 'cancelled') return null;
+
+  const isLive = liveStatus && liveStatus.jobId === job?.id;
+  const pct = isLive && liveStatus.stage === 'downloading'
+    ? (liveStatus.downloadPct || 0)
+    : isLive && liveStatus.stage === 'uploading'
+    ? (liveStatus.uploadPct || 99)
+    : (progress || 0);
+
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: '160px' }}>
-      <div style={{ flex: 1, background: 'rgba(255,255,255,0.08)', height: '6px', borderRadius: '3px', overflow: 'hidden' }}>
-        <div style={{
-          width: `${pct}%`, height: '100%',
-          background: 'linear-gradient(90deg, #6366f1, #818cf8)',
-          transition: 'width 0.5s ease',
-        }} />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '180px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ flex: 1, background: 'rgba(255,255,255,0.08)', height: '6px', borderRadius: '3px', overflow: 'hidden' }}>
+          <div style={{
+            width: `${pct}%`, height: '100%',
+            background: isLive && liveStatus.stage === 'uploading' ? '#46b450' : 'linear-gradient(90deg, #6366f1, #818cf8)',
+            transition: 'width 0.5s ease',
+          }} />
+        </div>
+        <span style={{ fontSize: '12px', color: 'var(--text2)', minWidth: '34px' }}>{pct}%</span>
       </div>
-      <span style={{ fontSize: '12px', color: 'var(--text2)', minWidth: '32px' }}>{pct}%</span>
+      {isLive && (
+        <span style={{ fontSize: '11px', color: '#a5b4fc' }}>
+          {getStageText(job, liveStatus)}
+        </span>
+      )}
     </div>
   );
 }
@@ -89,26 +149,38 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
   const [jobs, setJobs] = useState({});
   const [rawJobs, setRawJobs] = useState([]);
   const [workerOnline, setWorkerOnline] = useState(false);
+  const [liveStatus, setLiveStatus] = useState(null);
+  const [selectedPreset, setSelectedPreset] = useState(DEFAULT_COMPRESSION_PRESET);
   const [loadingKey, setLoadingKey] = useState(null);
-  const [sortBy, setSortBy] = useState('newest');
-  const [filterTab, setFilterTab] = useState('all'); // 'all' | 'uncompressed' | 'compressed' | 'queue'
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [sortBy, setSortBy] = useState('largest');
+  const [filterTab, setFilterTab] = useState('all');
   const [search, setSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
 
-  // Direct remote URL queueing state
   const [remoteUrl, setRemoteUrl] = useState('');
   const [remoteName, setRemoteName] = useState('');
   const [isQueueingRemote, setIsQueueingRemote] = useState(false);
 
-  // Poll for live job status & worker heartbeat every 3 seconds
+  const presetList = useMemo(() => Object.values(COMPRESSION_PRESETS), []);
+
+  const showToast = (type, text) => {
+    setToastMsg({ type, text });
+    setTimeout(() => setToastMsg(null), 6000);
+  };
+
   const fetchJobs = useCallback(async () => {
     try {
-      const res = await fetch('/api/compression-jobs');
+      const res = await fetch('/api/compression-jobs', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       setWorkerOnline(Boolean(data.workerOnline));
+      setLiveStatus(data.liveStatus || null);
+      if (data.defaultPreset && COMPRESSION_PRESETS[data.defaultPreset]) {
+        setSelectedPreset(data.defaultPreset);
+      }
       setRawJobs(data.jobs || []);
 
       const map = {};
@@ -126,6 +198,19 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
     const interval = setInterval(fetchJobs, 3000);
     return () => clearInterval(interval);
   }, [fetchJobs]);
+
+  const handlePresetChange = async (presetId) => {
+    setSelectedPreset(presetId);
+    try {
+      await fetch('/api/compression-jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set_preset', preset: presetId }),
+      });
+      const p = COMPRESSION_PRESETS[presetId];
+      showToast('info', `Compression profile updated to ${p.label}.`);
+    } catch (_) {}
+  };
 
   const isVideoCompressed = useCallback((video) => {
     const job = jobs[video.key];
@@ -145,11 +230,8 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
     let compressedCount = 0;
     let uncompressedCount = 0;
     for (const v of videos) {
-      if (isVideoCompressed(v)) {
-        compressedCount++;
-      } else {
-        uncompressedCount++;
-      }
+      if (isVideoCompressed(v)) compressedCount++;
+      else uncompressedCount++;
     }
     return {
       compressedCount,
@@ -190,27 +272,88 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
     try {
       await fetch(`/api/compression-jobs/${id}/cancel`, { method: 'POST' });
       fetchJobs();
-      setToastMsg({ type: 'info', text: 'Job cancelled successfully.' });
-      setTimeout(() => setToastMsg(null), 4000);
+      showToast('info', 'Job cancelled.');
     } catch (err) {
       console.error('Failed to cancel', err);
     }
   };
 
+  const handleCancelAll = async () => {
+    if (!confirm('Cancel all active and queued compression jobs?')) return;
+    try {
+      const res = await fetch('/api/compression-jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel_all' }),
+      });
+      const data = await res.json();
+      fetchJobs();
+      showToast('info', `Cancelled ${data.count || 0} queued/active jobs.`);
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleRetry = async (id) => {
+    try {
+      const res = await fetch('/api/compression-jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'retry', jobId: id }),
+      });
+      if (res.ok) {
+        fetchJobs();
+        showToast('success', 'Job re-queued for VPS compression.');
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
   const handleCompress = async (key) => {
     setLoadingKey(key);
-    const res = await queueExistingJob(key, null, currentProvider);
+    const res = await queueExistingJob(key, null, currentProvider, selectedPreset);
     if (res.error) {
       alert(res.error);
     } else {
       fetchJobs();
-      setToastMsg({
-        type: 'success',
-        text: `⚡ "${key}" queued for compression! Squeeze is now processing it in the background.`,
-      });
-      setTimeout(() => setToastMsg(null), 6000);
+      showToast('success', `⚡ "${key}" queued (${COMPRESSION_PRESETS[selectedPreset]?.shortLabel}). Safe to go offline — VPS will finish it automatically.`);
     }
     setLoadingKey(null);
+  };
+
+  const handleBatchTop10 = async () => {
+    const candidates = videos
+      .filter(v => !isVideoCompressed(v) && jobs[v.key]?.status !== 'pending' && jobs[v.key]?.status !== 'processing')
+      .sort((a, b) => (b.size || 0) - (a.size || 0))
+      .slice(0, 10)
+      .map(v => v.key);
+
+    if (candidates.length === 0) {
+      showToast('info', 'No uncompressed videos left to queue.');
+      return;
+    }
+
+    setBatchLoading(true);
+    try {
+      const res = await fetch('/api/compression-jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'batch_queue',
+          keys: candidates,
+          provider: currentProvider,
+          preset: selectedPreset,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Batch queue failed');
+      fetchJobs();
+      showToast('success', `🚀 Queued ${data.queued} largest videos (${COMPRESSION_PRESETS[selectedPreset]?.shortLabel}). You can close your browser now!`);
+    } catch (err) {
+      alert(err.message);
+    }
+    setBatchLoading(false);
   };
 
   const handleQueueRemote = async (e) => {
@@ -226,19 +369,16 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
           sourceUrl: remoteUrl.trim(),
           videoKey: remoteName.trim() || undefined,
           provider: currentProvider,
+          preset: selectedPreset,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to queue job');
-      
+
       setRemoteUrl('');
       setRemoteName('');
       fetchJobs();
-      setToastMsg({
-        type: 'success',
-        text: '⚡ Video link queued! Squeeze is downloading and compressing it in the background.',
-      });
-      setTimeout(() => setToastMsg(null), 6000);
+      showToast('success', '⚡ Link queued! VPS will download, squeeze, and upload it in the background.');
     } catch (err) {
       alert(`Error queueing job: ${err.message}`);
     }
@@ -247,7 +387,6 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
 
   return (
     <div>
-      {/* Toast Notification Banner */}
       {toastMsg && (
         <div style={{
           marginBottom: '20px',
@@ -267,7 +406,7 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
         </div>
       )}
 
-      {/* Worker Status & Remote Link Queue Box */}
+      {/* Worker Status, Compression Mode & Remote Link Queue Box */}
       <div style={{
         background: 'var(--bg2)',
         padding: '20px',
@@ -275,7 +414,6 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
         border: '1px solid rgba(255,255,255,0.1)',
         marginBottom: '25px',
       }}>
-        {/* Worker Heartbeat Header */}
         <div style={{
           display: 'flex',
           alignItems: 'center',
@@ -295,51 +433,103 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
               boxShadow: workerOnline ? '0 0 10px #46b450' : '0 0 10px #f59e0b',
             }} />
             <span style={{ fontSize: '13px', fontWeight: '700', color: workerOnline ? '#46b450' : '#f59e0b' }}>
-              {workerOnline ? '⚡ Squeeze Engine: Active (Automatic Background Compression)' : '⚠️ Squeeze Engine: Worker Offline / Paused'}
+              {workerOnline ? '⚡ Squeeze VPS Engine: Online 24/7 (Single-Queue Safe Mode)' : '⚠️ Squeeze VPS Engine: Offline / Restarting'}
             </span>
           </div>
 
-          <div style={{
-            fontSize: '12px',
-            color: workerOnline ? 'var(--text2)' : '#fbbf24',
-            background: workerOnline ? 'rgba(70,180,80,0.08)' : 'rgba(245,158,11,0.1)',
-            padding: '6px 12px',
-            borderRadius: '6px',
-            border: `1px solid ${workerOnline ? 'rgba(70,180,80,0.2)' : 'rgba(245,158,11,0.3)'}`
-          }}>
-            {workerOnline
-              ? 'H.264 FastStart • 720p Smart Downscale • Automatic 24/7 VPS Background'
-              : 'VPS Worker Not Running • Push to GitHub to Auto-Deploy & Start'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {liveStatus?.cpuCount && (
+              <span style={{
+                fontSize: '11px',
+                color: 'var(--text2)',
+                background: 'rgba(255,255,255,0.05)',
+                padding: '5px 10px',
+                borderRadius: '6px',
+                border: '1px solid rgba(255,255,255,0.08)',
+              }}>
+                🖥️ {liveStatus.cpuCount} vCPU • RAM free {liveStatus.freeMemMb} MB
+                {liveStatus.freeDiskGb !== null && liveStatus.freeDiskGb !== undefined ? ` • Disk free ${liveStatus.freeDiskGb} GB` : ''}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleBatchTop10}
+              disabled={batchLoading}
+              style={{
+                padding: '6px 12px',
+                background: 'rgba(70,180,80,0.18)',
+                border: '1px solid rgba(70,180,80,0.5)',
+                color: '#86efac',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: '700',
+                cursor: batchLoading ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {batchLoading ? 'Queueing...' : '🚀 Queue Top 10 Largest Uncompressed'}
+            </button>
+            {activeQueueJobs.length > 0 && (
+              <button
+                type="button"
+                onClick={handleCancelAll}
+                style={{
+                  padding: '6px 12px',
+                  background: 'rgba(229,9,20,0.15)',
+                  border: '1px solid rgba(229,9,20,0.5)',
+                  color: '#fca5a5',
+                  borderRadius: '6px',
+                  fontSize: '12px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                }}
+              >
+                🛑 Cancel All ({activeQueueJobs.length})
+              </button>
+            )}
           </div>
         </div>
 
-        {!workerOnline && (
-          <div style={{
-            marginBottom: '18px',
-            padding: '12px 16px',
-            borderRadius: '8px',
-            background: 'rgba(245, 158, 11, 0.12)',
-            border: '1px solid rgba(245, 158, 11, 0.35)',
-            color: '#fbbf24',
-            fontSize: '12.5px',
-            lineHeight: '1.5',
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '10px'
-          }}>
-            <span style={{ fontSize: '18px', flexShrink: 0, marginTop: '-2px' }}>⚠️</span>
-            <div>
-              <strong style={{ color: '#fff', display: 'block', marginBottom: '2px' }}>
-                VPS Compressor Service Offline ({activeQueueJobs.length} video{activeQueueJobs.length === 1 ? '' : 's'} waiting in queue)
-              </strong>
-              The background compression worker process (<code>pm2 flixon-compressor</code>) is currently stopped on the VPS. Queued videos will start compressing automatically as soon as the worker is online. Pushing your commits to GitHub master triggers the deploy workflow which automatically updates and restarts the worker.
-            </div>
+        {/* Compression Profile Selector */}
+        <div style={{ marginBottom: '18px' }}>
+          <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text2)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+            Compression Profile (Saved for Offline Runs)
           </div>
-        )}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+            {presetList.map((p) => {
+              const active = selectedPreset === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handlePresetChange(p.id)}
+                  style={{
+                    textAlign: 'left',
+                    padding: '12px 14px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    background: active ? 'rgba(229,9,20,0.12)' : 'rgba(0,0,0,0.25)',
+                    border: active ? '1.5px solid var(--acc)' : '1px solid rgba(255,255,255,0.08)',
+                    color: '#fff',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '6px' }}>
+                    <span style={{ fontSize: '13px', fontWeight: '700' }}>{p.label}</span>
+                    <span style={{ fontSize: '10px', padding: '2px 7px', borderRadius: '999px', background: active ? 'var(--acc)' : 'rgba(255,255,255,0.08)', color: '#fff', fontWeight: '700' }}>
+                      {p.badge}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--text3)', lineHeight: '1.4' }}>
+                    {p.description}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-          <h3 style={{ margin: 0, fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>⚡</span> Queue Direct Video Link for Squeeze Compression
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+          <h3 style={{ margin: 0, fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span>⚡</span> Queue Remote Video URL for Background Compression
           </h3>
           <span style={{ fontSize: '12px', color: 'var(--text3)' }}>
             Target: <strong>{currentProvider.toUpperCase()}</strong> ({bucketName || 'active bucket'})
@@ -409,7 +599,7 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
         }}>
           <div style={{ fontSize: '28px' }}>⚡</div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: '700', color: '#fff', marginBottom: '6px', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{ fontWeight: '700', color: '#fff', marginBottom: '6px', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <span>VPS Squeeze Engine:</span>
               <span style={{ color: '#818cf8', wordBreak: 'break-all' }}>
                 {activeQueueJobs[0].video_key.replace(/^URL\|[^|]+\|/, '')}
@@ -422,24 +612,25 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
                 {activeQueueJobs[0].status === 'processing' ? 'Active' : 'Queued #1'}
               </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div style={{ flex: 1, background: 'rgba(255,255,255,0.08)', height: '8px', borderRadius: '4px', overflow: 'hidden', maxWidth: '400px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: '180px', background: 'rgba(255,255,255,0.08)', height: '8px', borderRadius: '4px', overflow: 'hidden', maxWidth: '400px' }}>
                 <div style={{
-                  width: `${activeQueueJobs[0].progress || (activeQueueJobs[0].status === 'processing' ? 5 : 0)}%`, height: '100%',
+                  width: `${(liveStatus?.jobId === activeQueueJobs[0].id && liveStatus.stage === 'downloading' ? liveStatus.downloadPct : activeQueueJobs[0].progress) || (activeQueueJobs[0].status === 'processing' ? 5 : 0)}%`,
+                  height: '100%',
                   background: 'linear-gradient(90deg, #6366f1, #a78bfa)',
                   transition: 'width 0.5s ease',
                   boxShadow: '0 0 8px rgba(99,102,241,0.6)'
                 }} />
               </div>
-              <span style={{ color: '#818cf8', fontWeight: '700', fontSize: '13px' }}>
+              <span style={{ color: '#c7d2fe', fontWeight: '700', fontSize: '13px' }}>
                 {activeQueueJobs[0].status === 'processing'
-                  ? (activeQueueJobs[0].progress ? `${activeQueueJobs[0].progress}%` : '📥 Transferring to VPS...')
+                  ? getStageText(activeQueueJobs[0], liveStatus)
                   : '⏳ In VPS Queue (#1)'}
               </span>
             </div>
             {activeQueueJobs.length > 1 && (
               <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text2)' }}>
-                +{activeQueueJobs.length - 1} more video{activeQueueJobs.length > 2 ? 's' : ''} waiting in queue ({activeQueueJobs.slice(1, 4).map(j => j.video_key.replace(/^URL\|[^|]+\|/, '')).join(', ')}{activeQueueJobs.length > 4 ? '...' : ''})
+                +{activeQueueJobs.length - 1} more video{activeQueueJobs.length > 2 ? 's' : ''} waiting ({activeQueueJobs.slice(1, 4).map(j => j.video_key.replace(/^URL\|[^|]+\|/, '')).join(', ')}{activeQueueJobs.length > 4 ? '...' : ''}) — leave online or offline, VPS processes all sequentially.
               </div>
             )}
           </div>
@@ -455,7 +646,7 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
         </div>
       )}
 
-      {/* Filter Tabs Bar (All / Uncompressed / Compressed / Queue) */}
+      {/* Filter Tabs Bar */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -516,9 +707,9 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
 
         <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
           {[
+            { key: 'largest',  label: '⬆️ Largest First' },
             { key: 'newest',   label: '🕐 Newest' },
             { key: 'oldest',   label: '🕰️ Oldest' },
-            { key: 'largest',  label: '⬆️ Largest' },
             { key: 'smallest', label: '⬇️ Smallest' },
           ].map(opt => (
             <button
@@ -546,7 +737,7 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
             <div style={{ padding: '50px 20px', textAlign: 'center', color: 'var(--text2)' }}>
               <div style={{ fontSize: '32px', marginBottom: '10px' }}>🎉</div>
               <div style={{ fontWeight: '600', color: '#fff', marginBottom: '6px' }}>VPS Compression Queue is Empty!</div>
-              <div style={{ fontSize: '13px', color: 'var(--text3)' }}>All queued videos have been compressed. Click &quot;🗜 Squeeze&quot; on any video or paste a link above to add more.</div>
+              <div style={{ fontSize: '13px', color: 'var(--text3)' }}>All queued videos have finished. Click &quot;🗜 Squeeze&quot; or &quot;🚀 Queue Top 10 Largest&quot; anytime.</div>
             </div>
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
@@ -555,7 +746,7 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
                   <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px' }}>POSITION</th>
                   <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px' }}>VIDEO / FILE NAME</th>
                   <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px' }}>QUEUED AT (EAT)</th>
-                  <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px' }}>STATUS & PROGRESS</th>
+                  <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px' }}>STATUS &amp; LIVE SPEED</th>
                   <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px', textAlign: 'right' }}>ACTIONS</th>
                 </tr>
               </thead>
@@ -592,20 +783,10 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
                           month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true
                         }) + ' EAT' : '—'}
                       </td>
-                      <td style={{ padding: '14px 18px', minWidth: '200px' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          <span style={{
-                            alignSelf: 'flex-start',
-                            background: isProc ? 'rgba(99,102,241,0.15)' : 'rgba(255,183,0,0.12)',
-                            border: `1px solid ${isProc ? '#6366f1' : '#ffb700'}`,
-                            color: isProc ? '#818cf8' : '#ffb700',
-                            padding: '3px 10px', borderRadius: '20px', fontSize: '12px', fontWeight: '600'
-                          }}>
-                            {isProc
-                              ? (qJob.progress ? `⚡ Squeezing ${qJob.progress}%` : '📥 Transferring to VPS...')
-                              : `⏳ Waiting in VPS Queue (#${index + 1})`}
-                          </span>
-                          <ProgressBar progress={qJob.progress} status={qJob.status} workerOnline={workerOnline} />
+                      <td style={{ padding: '14px 18px', minWidth: '220px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          <StatusBadge status={qJob.status} progress={qJob.progress} liveStatus={liveStatus} jobId={qJob.id} />
+                          <ProgressBar job={qJob} workerOnline={workerOnline} liveStatus={liveStatus} />
                         </div>
                       </td>
                       <td style={{ padding: '14px 18px', textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -640,7 +821,7 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
                 <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px' }}>FILE NAME</th>
                 <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px', cursor: 'pointer' }} onClick={() => setSortBy(sortBy === 'largest' ? 'smallest' : 'largest')}>SIZE {sortBy === 'largest' ? '▼' : sortBy === 'smallest' ? '▲' : ''}</th>
                 <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px' }}>SAVINGS</th>
-                <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px' }}>STATUS & TAG</th>
+                <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px' }}>STATUS &amp; LIVE PROGRESS</th>
                 <th style={{ padding: '14px 18px', color: 'var(--text3)', fontWeight: '600', fontSize: '12px', textAlign: 'right' }}>ACTIONS</th>
               </tr>
             </thead>
@@ -687,8 +868,8 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
                     <td style={{ padding: '14px 18px' }}>
                       {job ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          <StatusBadge status={job.status} progress={job.progress} isTaggedName={isTaggedName} />
-                          <ProgressBar progress={job.progress} status={job.status} workerOnline={workerOnline} />
+                          <StatusBadge status={job.status} progress={job.progress} isTaggedName={isTaggedName} liveStatus={liveStatus} jobId={job.id} />
+                          <ProgressBar job={job} workerOnline={workerOnline} liveStatus={liveStatus} />
                         </div>
                       ) : (
                         <StatusBadge status={isDone ? 'completed' : null} progress={null} isTaggedName={isTaggedName} />
@@ -727,23 +908,42 @@ export default function ExistingClient({ initialVideos = [], currentProvider = '
                             Cancel
                           </button>
                         ) : (
-                          <button
-                            onClick={() => handleCompress(video.key)}
-                            disabled={loadingKey === video.key}
-                            style={{
-                              padding: '6px 14px',
-                              background: isDone ? 'rgba(70,180,80,0.15)' : 'var(--acc)',
-                              border: isDone ? '1px solid #46b450' : 'none',
-                              color: '#fff',
-                              borderRadius: '5px',
-                              fontSize: '12px',
-                              fontWeight: '600',
-                              cursor: loadingKey === video.key ? 'not-allowed' : 'pointer',
-                              opacity: loadingKey === video.key ? 0.6 : 1,
-                            }}
-                          >
-                            {loadingKey === video.key ? 'Queueing...' : isDone ? 'Re-compress' : '🗜 Squeeze'}
-                          </button>
+                          <>
+                            {(job?.status === 'failed' || job?.status === 'cancelled') && (
+                              <button
+                                onClick={() => handleRetry(job.id)}
+                                style={{
+                                  padding: '6px 12px',
+                                  background: 'rgba(245,158,11,0.15)',
+                                  border: '1px solid #f59e0b',
+                                  color: '#fbbf24',
+                                  borderRadius: '5px',
+                                  fontSize: '12px',
+                                  fontWeight: '600',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                🔄 Retry
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleCompress(video.key)}
+                              disabled={loadingKey === video.key}
+                              style={{
+                                padding: '6px 14px',
+                                background: isDone ? 'rgba(70,180,80,0.15)' : 'var(--acc)',
+                                border: isDone ? '1px solid #46b450' : 'none',
+                                color: '#fff',
+                                borderRadius: '5px',
+                                fontSize: '12px',
+                                fontWeight: '600',
+                                cursor: loadingKey === video.key ? 'not-allowed' : 'pointer',
+                                opacity: loadingKey === video.key ? 0.6 : 1,
+                              }}
+                            >
+                              {loadingKey === video.key ? 'Queueing...' : isDone ? 'Re-compress' : '🗜 Squeeze'}
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>

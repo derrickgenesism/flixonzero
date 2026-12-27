@@ -41,6 +41,19 @@ export default function QueueClient({ initialJobs }) {
     }
   };
 
+  const handleRetry = async (id) => {
+    try {
+      await fetch('/api/compression-jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'retry', jobId: id }),
+      });
+      fetchJobs();
+    } catch (err) {
+      console.error('Failed to retry', err);
+    }
+  };
+
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
@@ -104,7 +117,17 @@ export default function QueueClient({ initialJobs }) {
                   <td style={{ padding: '14px 20px', color: 'var(--text3)', fontSize: '12px' }}>
                     {mounted ? new Date(job.created_at).toLocaleString() : ''}
                   </td>
-                  <td style={{ padding: '14px 20px', textAlign: 'right' }}>
+                  <td style={{ padding: '14px 20px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {(job.status === 'failed' || job.status === 'cancelled') && (
+                      <button
+                        onClick={() => handleRetry(job.id)}
+                        style={{
+                          background: 'rgba(245,158,11,0.15)', border: '1px solid #f59e0b', color: '#fbbf24', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px', marginRight: '6px'
+                        }}
+                      >
+                        Retry
+                      </button>
+                    )}
                     {(job.status === 'pending' || job.status === 'processing' || job.status === 'failed') && (
                       <button
                         onClick={() => handleCancel(job.id)}

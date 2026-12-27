@@ -107,6 +107,9 @@ jobs:
 
             echo "⚡ Starting 24/7 Squeeze Background Compressor Engine on PM2..."
             pm2 delete flixon-compressor > /dev/null 2>&1 || true
+            pkill -f "scripts/compressor.js" > /dev/null 2>&1 || true
+            pkill -f "/var/www/flixon/temp/" > /dev/null 2>&1 || true
+            rm -f /var/www/flixon/temp/compressor.pid
             pm2 start scripts/compressor.js --name "flixon-compressor" --cwd /var/www/flixon --time
 
             pm2 save

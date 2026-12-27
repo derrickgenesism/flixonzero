@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { execSync } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 export const dynamic = 'force-dynamic';
@@ -11,6 +12,18 @@ export async function GET() {
   try {
     result.cwd = process.cwd();
     result.nodeVersion = process.version;
+    result.cpus = os.cpus()?.length || 1;
+    result.totalMemMb = Math.round(os.totalmem() / (1024 * 1024));
+    result.freeMemMb = Math.round(os.freemem() / (1024 * 1024));
+    try {
+      result.diskFree = execSync('df -h /var/www/flixon 2>/dev/null || df -h . 2>/dev/null').toString().trim();
+    } catch (_) {}
+    try {
+      result.activeFfmpegProcs = execSync('pgrep -af ffmpeg 2>/dev/null || echo none').toString().trim();
+    } catch (_) {}
+    try {
+      result.pidLockExists = fs.existsSync(path.join(process.cwd(), 'temp', 'compressor.pid'));
+    } catch (_) {}
     
     // Check .env.local
     const envPath = path.join(process.cwd(), '.env.local');
